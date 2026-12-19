@@ -16,6 +16,10 @@
 | Thiếu nến M5 hoặc báo giá Bid/Ask | Sweep, Displacement và MSS dùng dữ liệu nến M5 đã đóng từ `CopyRates`. Rổ đang mở dùng một báo giá hợp lệ của đúng cặp cho các kiểm tra TP, stop và khoảng cách DCA. |
 | Chuyển từ Break-Even sang Runner | Xóa stop Break-Even khi bắt đầu Runner. Profile Runner lưu từ bản cũ cũng chỉ dùng stop và TP2 của Runner theo Điều 8.3. Kiểm tra trường hợp stop cũ `+6,6` pip, stop Runner `+3` pip và giá hồi về `+5` pip. |
 | Nhật ký đếm tín hiệu thành lệnh | Funnel CT và FT ghi `SIGNAL READY` khi có tín hiệu đủ điều kiện. `[MASTER ORDER SUMMARY]` ghi số lần thử gửi yêu cầu mở rổ (`REQUEST_ATTEMPTS`) và số yêu cầu có deal khớp ngay (`FILLED_ORDERS`) theo CT, FT và DUAL. Một lệnh DUAL được đếm một lần ở DUAL. Lệnh DCA có nhật ký riêng. |
+| Recovery cộng lại tiền đã thu hồi | Chốt một phần FT dùng deal đã xác nhận và lưu số dư nợ trước khi khấu trừ. Khi Runner đóng, tính nợ từ số dư đó và lãi/lỗ ròng của cả rổ, gồm commission, swap và fee trên các deal gắn với vị thế. Ví dụ nợ 100 USD, chốt trước lời 30 USD rồi Runner hòa vốn thì nợ cuối cùng là 70 USD. Nếu deal chốt một phần chưa đủ trong lịch sử, hạch toán khi có đủ deal của cả rổ. |
+| Đóng rổ hoặc đồng bộ lịch sử chưa xong | Lưu lý do đóng và tiếp tục thử đóng các vị thế còn lại. Tạm khóa DCA và chuỗi mới của cặp cho đến khi lịch sử đủ khối lượng mở và đóng cho mọi vị thế. Ghi kết quả nợ cuối cùng trước khi áp dụng để có thể tiếp tục sau gián đoạn mà không tính hai lần. |
+| DXY Counter-Trend hết hạn hoặc xung đột | Chỉ dùng tín hiệu trên nến đã đóng, tối đa 48 nến H1 và 288 nến M5. Tín hiệu cùng chiều xuất hiện trên nến mới được cập nhật thời điểm. Tách `DXY_NOT_READY` và `DXY_CONFLICT`. |
+| Lệnh tay cùng symbol | Chỉ đếm vị thế theo magic của rổ EA. Deal đóng tay của một vị thế EA vẫn được quyết toán theo `DEAL_POSITION_ID`. EA yêu cầu tài khoản hedging để mỗi lệnh DCA là một vị thế riêng. |
 
 ## Chuyển dữ liệu Recovery khi nâng cấp
 
@@ -24,11 +28,10 @@ Khóa nợ, số thứ tự DCA, rổ đang chạy và hồ sơ thoát lệnh đ
 - Nếu terminal còn khóa cũ của rổ mở hoặc còn nợ, đặt `InpLegacyStateAccount` bằng **login MT5 của tài khoản sở hữu trạng thái cũ** trước khi sử dụng bản mới trên tài khoản đó. EA sao chép một lần, giữ nguồn cũ và lưu dấu tài khoản đã nhận. Nếu bị gián đoạn, lần khởi động lại sẽ tiếp tục sao chép các khóa còn thiếu.
 - Mặc định `0` yêu cầu xác nhận chủ sở hữu khi phát hiện trạng thái cũ chưa được gán. Giá trị `-1` dùng cho tài khoản muốn chạy bằng trạng thái riêng trong khi dữ liệu cũ vẫn chờ tài khoản sở hữu nhận. Chọn chế độ trước lần khởi tạo thành công đầu tiên của tài khoản, vì EA không trộn dữ liệu cũ vào một trạng thái riêng đã bắt đầu sử dụng. Nếu terminal từng ghi lẫn trạng thái nhiều tài khoản, cần đối chiếu nợ và số DCA trước khi nhập dữ liệu cũ.
 - Strategy Tester dùng dữ liệu riêng. Sau khi nâng cấp, tránh dùng bản cũ để tiếp quản rổ đang được bản mới quản lý vì bản cũ chỉ đọc được dữ liệu trước thời điểm nâng cấp.
+- Với Runner từ bản cũ, EA có thể suy ra khoản đã trừ dựa trên lãi partial đã lưu khi nợ vẫn còn dương. Nếu bản cũ đã xóa hết nợ lúc partial, số nợ ban đầu không có trong profile cũ. Khi gặp `[CHAIN SETTLEMENT WAIT]` kéo dài, đối chiếu lịch sử tài khoản và ID rổ trước khi khôi phục trạng thái.
 
 ## Hạng mục cần kiểm chứng riêng
 
-- Đối soát yêu cầu khớp trễ hoặc timeout, xử lý đóng rổ dở dang và phục hồi trạng thái sau khi MT5 khởi động lại.
-- Quyết toán nợ bằng lịch sử deal có commission, swap và fee. Kiểm tra trường hợp FT đã trừ nợ khi chốt một phần, sau đó Runner đóng hòa vốn hoặc lỗ.
-- Hạn dùng và phân loại tín hiệu DXY của Counter-Trend. Đo số lệnh và drawdown trên cùng dữ liệu khi thay đổi bộ lọc này.
-- Lọc vị thế theo magic và kiểm tra chế độ tài khoản. Cần kiểm thử với tài khoản hedging có cả lệnh tay trên cùng symbol và xác định hành vi trên tài khoản netting.
+- Kiểm tra xử lý yêu cầu mở vị thế hoặc chốt một phần được máy chủ nhận nhưng xác nhận khớp trễ hoặc timeout.
+- Backtest lại số lệnh và drawdown sau khi áp dụng đúng hạn dùng DXY. Kiểm tra tài khoản hedging có lệnh tay cùng symbol, các loại phí của broker và khởi động lại khi rổ đang đóng.
 - Trần lot hoặc margin ở cấp danh mục, mức dừng khẩn cấp phía broker và thay đổi ngưỡng vào lệnh đều cần backtest riêng. So sánh với cùng bộ input và cùng dữ liệu tick.

@@ -49,6 +49,11 @@ int OnInit()
 
    // --- 2. KIỂM TRA BẢN QUYỀN ---
    if(!CheckLicense()) { return(INIT_FAILED); }
+   if(AccountInfoInteger(ACCOUNT_MARGIN_MODE) != ACCOUNT_MARGIN_MODE_RETAIL_HEDGING)
+   {
+      Print("[YOOGI] Tài khoản MT5 phải dùng chế độ hedging để mỗi lệnh DCA là một vị thế riêng.");
+      return INIT_FAILED;
+   }
    if(!InitYoogiState()) return(INIT_FAILED);
 
    // --- 3. KHỞI TẠO LOGIC ĐA CẶP ---

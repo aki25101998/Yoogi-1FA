@@ -334,466 +334,7 @@ void ClearChainState_Multi(int idx)
 // ==================================================================
 // AUTHORITATIVE RESOLUTION OF CLOSED CHAIN FROM ACCOUNT HISTORY
 // ==================================================================
-bool ResolveClosedChainFromHistory(int idx, ulong chain_id, string reason)
-{
-   if(chain_id == 0) return false;
-   string sym = G_Pairs[idx].symbol;
-   
-   // Idempotency: verify this chain has not already been resolved
-   string resolved_gv = "Yoogi_Resolved_" + sym + "_" + IntegerToString(chain_id);
-   if(YoogiStateCheck(resolved_gv)) return false;
-
-   datetime from_date = 0; // Look at entire available history to ensure we find IN deals
-   if(!HistorySelect(from_date, TimeCurrent() + 86400)) return false;
-
-   int deals = HistoryDealsTotal();
-   double realized_pnl = 0.0;
-   int close_deals_found = 0;
-   ulong max_ticket_found = 0;
-
-   // Pass 1: Find all Position IDs belonging to this chain
-   long pos_ids[];
-   int pos_count = 0;
-   for(int d = 0; d < deals; d++)
-   {
-      ulong ticket = HistoryDealGetTicket(d);
-      if(ticket > 0 && HistoryDealGetString(ticket, DEAL_SYMBOL) == sym)
-      {
-         if((ulong)HistoryDealGetInteger(ticket, DEAL_MAGIC) == chain_id && 
-            HistoryDealGetInteger(ticket, DEAL_ENTRY) == DEAL_ENTRY_IN)
-         {
-            long pid = HistoryDealGetInteger(ticket, DEAL_POSITION_ID);
-            bool exists = false;
-            for(int j=0; j<pos_count; j++) { if(pos_ids[j] == pid) { exists = true; break; } }
-            if(!exists)
-            {
-               ArrayResize(pos_ids, pos_count + 1);
-               pos_ids[pos_count] = pid;
-               pos_count++;
-            }
-         }
-      }
-   }
-
-   // Pass 2: Calculate PnL for these Position IDs (even if OUT deal magic is 0 due to manual/broker close)
-   for(int d = 0; d < deals; d++)
-   {
-      ulong ticket = HistoryDealGetTicket(d);
-      if(ticket > 0 && HistoryDealGetString(ticket, DEAL_SYMBOL) == sym)
-      {
-         long pid = HistoryDealGetInteger(ticket, DEAL_POSITION_ID);
-         bool matches_chain = false;
-         for(int j=0; j<pos_count; j++) { if(pos_ids[j] == pid) { matches_chain = true; break; } }
-         
-         if(matches_chain)
-         {
-            long deal_entry = HistoryDealGetInteger(ticket, DEAL_ENTRY);
-            if(deal_entry == DEAL_ENTRY_OUT || deal_entry == DEAL_ENTRY_INOUT || deal_entry == DEAL_ENTRY_OUT_BY)
-            {
-               realized_pnl += HistoryDealGetDouble(ticket, DEAL_PROFIT) + 
-                               HistoryDealGetDouble(ticket, DEAL_COMMISSION) + 
-                               HistoryDealGetDouble(ticket, DEAL_SWAP);
-               close_deals_found++;
-            }
-            if(ticket > max_ticket_found) max_ticket_found = ticket;
-         }
-      }
-   }
-
-   if(pos_count == 0)
-   {
-      // Orphan / phantom chain ID: No positions were ever filled in history
-      PrintFormat("[INFO] Chain %I64u on %s has no positions in history. Clearing phantom chain state.", chain_id, sym);
-      G_Pairs[idx].active_chain_id = 0;
-      G_Pairs[idx].chain_position_count = 0;
-      ResetTradeProfile(idx);
-      ClearChainState_Multi(idx);
-      SavePersistentState(idx);
-      return true;
-   }
-
-   if(close_deals_found == 0)
-   {
-      static datetime last_warn_time = 0;
-      if(TimeCurrent() - last_warn_time >= 5)
-      {
-         PrintFormat("[WARNING] Chain %I64u on %s has no closed deals yet. Resolution deferred.", chain_id, sym);
-         last_warn_time = TimeCurrent();
-      }
-      return false;
-   }
-
-   // Check pending close reason if closed by broker / delayed
-   string pending_reason_gv = "Yoogi_PendingReason_" + sym + "_" + IntegerToString(chain_id);
-   if(YoogiStateCheck(pending_reason_gv))
-   {
-      double pr_val = YoogiStateGet(pending_reason_gv);
-      if(pr_val == 1.0) reason = "MAX_DCA";
-      else if(pr_val == 2.0) reason = "TP";
-      else if(pr_val == 3.0) reason = "RUNNER";
-      else if(pr_val == 4.0) reason = "BREAK_EVEN";
-      else if(pr_val == 5.0) reason = "RUNNER_TP2";
-      YoogiStateDel(pending_reason_gv);
-   }
-   else if(reason == "BROKER_CLOSE")
-   {
-      // Inspect deal reasons in history: if closed by TP, reason is TP
-      for(int d = 0; d < deals; d++)
-      {
-         ulong dticket = HistoryDealGetTicket(d);
-         if(dticket > 0 && HistoryDealGetString(dticket, DEAL_SYMBOL) == sym && 
-            (ulong)HistoryDealGetInteger(dticket, DEAL_MAGIC) == chain_id)
-         {
-            long deal_entry = HistoryDealGetInteger(dticket, DEAL_ENTRY);
-            if(deal_entry == DEAL_ENTRY_OUT || deal_entry == DEAL_ENTRY_INOUT || deal_entry == DEAL_ENTRY_OUT_BY)
-            {
-               long deal_reason = HistoryDealGetInteger(dticket, DEAL_REASON);
-               if(deal_reason == DEAL_REASON_TP)
-               {
-                  reason = "TP";
-                  break;
-               }
-            }
-         }
-      }
-   }
-
-   string strat = DetectChainStrategy(idx, chain_id);
-   G_Pairs[idx].active_chain_strategy = strat;
-   
-   // USE SYSTEM-LEVEL state (AUTHORITATIVE) - not per-strategy state
-   double debt_before     = GetSystemDebt(idx);
-   int rec_lvl            = GetSystemRecLvl(idx);
-   int current_dca_seq    = GetSystemDCASeq(idx);
-
-   int dca_from = G_Pairs[idx].chain_start_dca_seq;
-   int dca_to   = G_Pairs[idx].chain_end_dca_seq;
-   if(dca_to <= 0)
-   {
-      // Recover sequence bounds from history deals if active context missing
-      int min_seq = 999999, max_seq = 0;
-      for(int d = 0; d < deals; d++)
-      {
-         ulong dticket = HistoryDealGetTicket(d);
-         if(dticket > 0 && HistoryDealGetString(dticket, DEAL_SYMBOL) == sym && 
-            (ulong)HistoryDealGetInteger(dticket, DEAL_MAGIC) == chain_id)
-         {
-            int s = ExtractDCASeqFromComment(HistoryDealGetString(dticket, DEAL_COMMENT));
-            if(s > 0)
-            {
-               if(s < min_seq) min_seq = s;
-               if(s > max_seq) max_seq = s;
-            }
-         }
-      }
-      if(max_seq > 0)
-      {
-         dca_from = min_seq;
-         dca_to   = max_seq;
-      }
-      else
-      {
-         dca_to = current_dca_seq;
-         dca_from = MathMax(1, dca_to - G_Pairs[idx].chain_position_count + 1);
-      }
-   }
-   if(dca_from <= 0) dca_from = MathMax(1, dca_to - G_Pairs[idx].chain_position_count + 1);
-
-   // Ensure system DCA seq is at least dca_to (in case it wasn't updated)
-   if(current_dca_seq < dca_to)
-   {
-      current_dca_seq = dca_to;
-      SetSystemDCASeq(idx, current_dca_seq);
-   }
-
-   // In Hybrid Scalp-and-Run, if FT Order 1 already amortized its 50% partial profit into SystemDebt,
-   // the remaining profit eligible for amortization in this final closure is only (realized_pnl - ft_partial_profit)
-   double unamortized_profit = realized_pnl;
-   if(G_TradeProfile[idx].ft_partial_closed && G_TradeProfile[idx].ft_partial_profit > 0.0)
-   {
-      unamortized_profit = MathMax(0.0, realized_pnl - G_TradeProfile[idx].ft_partial_profit);
-   }
-
-   // Update Debt, Recovery State & DCA Sequence based on Reason and Realized P&L
-   if(reason == "MAX_DCA")
-   {
-      if(realized_pnl < 0.0)
-      {
-         double net_loss = MathAbs(realized_pnl);
-         double debt_after = debt_before + net_loss;
-         rec_lvl++;
-         
-         SetSystemDebt(idx, debt_after);
-         SetSystemRecLvl(idx, rec_lvl);
-         G_Pairs[idx].system_debt_partially_recovered = false; // New loss → reset partial flag
-         // Global DCA sequence stays at current_dca_seq (does NOT reset)
-         
-         PrintFormat("[DEBT-ADD]\nSYMBOL=%s\nSTRATEGY=%s\nCHAIN_ID=%I64u\nDCA_FROM=%d\nDCA_TO=%d\nCHAIN_RESULT=%.2f\nDEBT_BEFORE=%.2f\nDEBT_ADDED=%.2f\nDEBT_AFTER=%.2f\nDCA_SEQUENCE=%d\nMODE=RECOVERY",
-                     sym, strat, chain_id, dca_from, dca_to, realized_pnl, debt_before, net_loss, debt_after, current_dca_seq);
-      }
-      else
-      {
-         // MAX_DCA with profit (not TP)
-         if(debt_before > 0.001 && unamortized_profit > 0.0)
-         {
-            bool partial_done = G_Pairs[idx].system_debt_partially_recovered;
-            double debt_target = 0.0;
-            if(partial_done)
-               debt_target = debt_before;  // Already partially recovered → 100%
-            else if(pos_count <= 2)
-               debt_target = debt_before * 0.50;  // First recovery, small chain → 50%
-            else
-               debt_target = debt_before;  // First recovery, 3+ pos → 100%
-
-            double debt_reduction = MathMin(debt_target, unamortized_profit);
-            debt_reduction = MathMin(debt_reduction, debt_before);
-
-            double normal_profit = unamortized_profit - debt_reduction;
-            double debt_after = debt_before - debt_reduction;
-            
-            PrintFormat("\n[RECOVERY CHAIN CLOSED]\nSYMBOL=%s\nSTRATEGY=%s\nCHAIN_ID=%I64u\nRealizedProfit=%.2f\nUnamortizedProfit=%.2f\nDebtBefore=%.2f\nDebtReduction=%.2f\nNormalProfit=%.2f\nDebtAfter=%.2f\nRecoveryComplete=%s\nDCA_SEQUENCE=%d",
-                        sym, strat, chain_id, realized_pnl, unamortized_profit, debt_before, debt_reduction, normal_profit, debt_after, (debt_after <= 0.00001 ? "true" : "false"), current_dca_seq);
-
-            if(debt_after <= 0.00001)
-            {
-               // Full Recovery Complete!
-               SetSystemDebt(idx, 0.0);
-               SetSystemRecLvl(idx, 0);
-               SetSystemDCASeq(idx, 0);
-               G_Pairs[idx].system_debt_partially_recovered = false;
-            }
-            else
-            {
-               // Partial Recovery
-               SetSystemDebt(idx, debt_after);
-               G_Pairs[idx].system_debt_partially_recovered = true;
-               
-               // Tiered Recovery: Khóa Level DCA bằng cách lặp lại chain hiện tại
-               SetSystemDCASeq(idx, MathMax(0, G_Pairs[idx].chain_start_dca_seq - 1));
-            }
-         }
-         else
-         {
-            // Normal profitable chain, no debt or non-positive profit
-            string mode_str = (debt_before > 0.001) ? "RECOVERY" : "NORMAL";
-            PrintFormat("[CHAIN-CLOSE-PROFIT]\nSYMBOL=%s\nSTRATEGY=%s\nCHAIN_ID=%I64u\nCHAIN_RESULT=%.2f\nDEBT_BEFORE=%.2f\nDEBT_AFTER=%.2f\nMODE=%s",
-                        sym, strat, chain_id, realized_pnl, debt_before, debt_before, mode_str);
-         }
-      }
-   }
-   else if(reason == "TP" || reason == "RUNNER" || reason == "BREAK_EVEN" || reason == "RUNNER_TP2")
-   {
-      if(debt_before <= 0.001)
-      {
-         // Normal TP / Break-Even: no debt, reset sequence to 0 (ready for next chain starting at DCA 1)
-         SetSystemDCASeq(idx, 0);
-         SetSystemRecLvl(idx, 0);
-         SetSystemDebt(idx, 0.0);
-         
-         PrintFormat("[NORMAL-EXIT]\nSYMBOL=%s\nSTRATEGY=%s\nREASON=%s\nCHAIN_RESULT=%.2f\nRESET_DCA_SEQUENCE=true\nMODE=NORMAL",
-                     sym, strat, reason, realized_pnl);
-      }
-      else
-      {
-         // Recovery TP / Break-Even: settle debt with realized profit (Amortization)
-         if(unamortized_profit > 0.0)
-         {
-            // Amortization (Trả nợ trừ dần): Bất kể lãi bao nhiêu cũng ưu tiên trừ thẳng vào nợ
-            double debt_reduction = MathMin(debt_before, unamortized_profit);
-
-            double normal_profit = unamortized_profit - debt_reduction;
-            double debt_after = debt_before - debt_reduction;
-            
-            PrintFormat("\n[RECOVERY CHAIN CLOSED]\nSYMBOL=%s\nSTRATEGY=%s\nCHAIN_ID=%I64u\nREASON=%s\nRealizedProfit=%.2f\nUnamortizedProfit=%.2f\nDebtBefore=%.2f\nDebtReduction=%.2f\nNormalProfit=%.2f\nDebtAfter=%.2f\nRecoveryComplete=%s\nDCA_SEQUENCE=%d",
-                        sym, strat, chain_id, reason, realized_pnl, unamortized_profit, debt_before, debt_reduction, normal_profit, debt_after, (debt_after <= 0.00001 ? "true" : "false"), current_dca_seq);
-
-            if(debt_after <= 0.00001)
-            {
-               // Full Recovery Complete!
-               SetSystemDebt(idx, 0.0);
-               SetSystemRecLvl(idx, 0);
-               SetSystemDCASeq(idx, 0);
-               G_Pairs[idx].system_debt_partially_recovered = false;
-            }
-            else
-            {
-               // Partial Recovery
-               SetSystemDebt(idx, debt_after);
-               G_Pairs[idx].system_debt_partially_recovered = true;
-               
-               // Tiered Recovery: Khóa Level DCA bằng cách lặp lại chain hiện tại
-               SetSystemDCASeq(idx, MathMax(0, G_Pairs[idx].chain_start_dca_seq - 1));
-            }
-         }
-         else
-         {
-            // TP/RUNNER closed with loss (e.g. extreme slippage)
-            double net_loss = MathAbs(realized_pnl);
-            double debt_after = debt_before + net_loss;
-            rec_lvl++;
-            SetSystemDebt(idx, debt_after);
-            SetSystemRecLvl(idx, rec_lvl);
-            G_Pairs[idx].system_debt_partially_recovered = false; // Loss → reset partial flag
-            
-            PrintFormat("[DEBT-ADD]\nSYMBOL=%s\nSTRATEGY=%s\nCHAIN_ID=%I64u\nDCA_FROM=%d\nDCA_TO=%d\nCHAIN_RESULT=%.2f\nDEBT_BEFORE=%.2f\nDEBT_ADDED=%.2f\nDEBT_AFTER=%.2f\nDCA_SEQUENCE=%d\nMODE=RECOVERY",
-                        sym, strat, chain_id, dca_from, dca_to, realized_pnl, debt_before, net_loss, debt_after, current_dca_seq);
-         }
-      }
-   }
-   else
-   {
-      // Other closure reason (e.g. broker close / manual close)
-      if(realized_pnl < 0.0)
-      {
-         double net_loss = MathAbs(realized_pnl);
-         double debt_after = debt_before + net_loss;
-         rec_lvl++;
-         SetSystemDebt(idx, debt_after);
-         SetSystemRecLvl(idx, rec_lvl);
-         G_Pairs[idx].system_debt_partially_recovered = false; // Loss → reset partial flag
-         PrintFormat("[DEBT-ADD]\nSYMBOL=%s\nSTRATEGY=%s\nCHAIN_ID=%I64u\nDCA_FROM=%d\nDCA_TO=%d\nCHAIN_RESULT=%.2f\nDEBT_BEFORE=%.2f\nDEBT_ADDED=%.2f\nDEBT_AFTER=%.2f\nDCA_SEQUENCE=%d\nMODE=RECOVERY",
-                     sym, strat, chain_id, dca_from, dca_to, realized_pnl, debt_before, net_loss, debt_after, current_dca_seq);
-      }
-      else if(unamortized_profit > 0.0 && debt_before > 0.001)
-      {
-         // Other closure with positive profit during recovery: settle debt
-         bool partial_done = G_Pairs[idx].system_debt_partially_recovered;
-         double debt_target = 0.0;
-         if(partial_done)
-            debt_target = debt_before;  // Already partially recovered → 100%
-         else if(pos_count <= 2)
-            debt_target = debt_before * 0.50;  // First recovery, small chain → 50%
-         else
-            debt_target = debt_before;  // First recovery, 3+ pos → 100%
-
-         double debt_reduction = MathMin(debt_target, unamortized_profit);
-         debt_reduction = MathMin(debt_reduction, debt_before);
-
-         double normal_profit = unamortized_profit - debt_reduction;
-         double debt_after = debt_before - debt_reduction;
-         
-         PrintFormat("\n[RECOVERY CHAIN CLOSED]\nSYMBOL=%s\nSTRATEGY=%s\nCHAIN_ID=%I64u\nRealizedProfit=%.2f\nUnamortizedProfit=%.2f\nDebtBefore=%.2f\nDebtReduction=%.2f\nNormalProfit=%.2f\nDebtAfter=%.2f\nRecoveryComplete=%s\nDCA_SEQUENCE=%d",
-                     sym, strat, chain_id, realized_pnl, unamortized_profit, debt_before, debt_reduction, normal_profit, debt_after, (debt_after <= 0.00001 ? "true" : "false"), current_dca_seq);
-
-         if(debt_after <= 0.00001)
-         {
-            // Full Recovery Complete!
-            SetSystemDebt(idx, 0.0);
-            SetSystemRecLvl(idx, 0);
-            SetSystemDCASeq(idx, 0);
-            G_Pairs[idx].system_debt_partially_recovered = false;
-         }
-         else
-         {
-            // Partial Recovery
-            SetSystemDebt(idx, debt_after);
-            G_Pairs[idx].system_debt_partially_recovered = true;
-            
-            // Tiered Recovery: Khóa Level DCA bằng cách lặp lại chain hiện tại
-            SetSystemDCASeq(idx, MathMax(0, G_Pairs[idx].chain_start_dca_seq - 1));
-         }
-      }
-      else
-      {
-         // Other closure with no profit or no debt
-         string mode_str = (debt_before > 0.001) ? "RECOVERY" : "NORMAL";
-         PrintFormat("[CHAIN-CLOSE-PROFIT]\nSYMBOL=%s\nSTRATEGY=%s\nCHAIN_ID=%I64u\nCHAIN_RESULT=%.2f\nDEBT_BEFORE=%.2f\nDEBT_AFTER=%.2f\nMODE=%s",
-                     sym, strat, chain_id, realized_pnl, debt_before, debt_before, mode_str);
-      }
-   }
-
-   // Mark this chain ID as resolved
-   YoogiStateSet(resolved_gv, 1.0);
-   if(max_ticket_found > 0)
-   {
-      YoogiStateSet("Yoogi_LastDeal_" + sym, (double)max_ticket_found);
-   }
-
-   // Reset chain state & persist
-   ResetTradeProfile(idx);
-   ClearChainState_Multi(idx);
-   SavePersistentState(idx);
-   
-   return true;
-}
-
-void CloseAndResolveChain(int idx, string reason)
-{
-   string sym = G_Pairs[idx].symbol;
-   ulong  id  = G_Pairs[idx].active_chain_id;
-   
-   if(id == 0) return;
-
-   // Save pending close reason to ensure attribution survives deferral/restart
-   string pending_reason_gv = "Yoogi_PendingReason_" + sym + "_" + IntegerToString(id);
-   double pr_val = 0.0;
-   if(reason == "MAX_DCA") pr_val = 1.0;
-   else if(reason == "TP") pr_val = 2.0;
-   else if(reason == "RUNNER") pr_val = 3.0;
-   else if(reason == "BREAK_EVEN") pr_val = 4.0;
-   else if(reason == "RUNNER_TP2") pr_val = 5.0;
-   YoogiStateSet(pending_reason_gv, pr_val);
-
-   // 1. Request closing of all positions belonging to this chain
-   for (int i = PositionsTotal() - 1; i >= 0; --i)
-   {
-      ulong t = PositionGetTicket(i);
-      if (t > 0 && PositionSelectByTicket(t))
-      {
-         if(PositionGetString(POSITION_SYMBOL) == sym && (ulong)PositionGetInteger(POSITION_MAGIC) == id)
-         {
-            trade.PositionClose(t);
-         }
-      }
-   }
-
-   // 2. Wait until positions are closed
-   int wait_ms = 0;
-   while(CountOrdersInChain(sym, id) > 0 && wait_ms < 3000)
-   {
-      Sleep(50);
-      wait_ms += 50;
-   }
-
-   if(CountOrdersInChain(sym, id) > 0)
-   {
-      PrintFormat("[%s] WARNING: Chain %I64u still has %d open positions after close request. Deferring resolution.",
-                  sym, id, CountOrdersInChain(sym, id));
-      return;
-   }
-
-   // 3. Wait briefly for history deals to be available in terminal cache
-   int hist_wait_ms = 0;
-   bool deals_ready = false;
-   while(hist_wait_ms < 2000)
-   {
-      datetime from_date = 0;
-      if(HistorySelect(from_date, TimeCurrent() + 86400))
-      {
-         int deals = HistoryDealsTotal();
-         for(int d = deals - 1; d >= 0; d--)
-         {
-            ulong ticket = HistoryDealGetTicket(d);
-            if(ticket > 0 && HistoryDealGetString(ticket, DEAL_SYMBOL) == sym && 
-               (ulong)HistoryDealGetInteger(ticket, DEAL_MAGIC) == id)
-            {
-               long deal_entry = HistoryDealGetInteger(ticket, DEAL_ENTRY);
-               if(deal_entry == DEAL_ENTRY_OUT || deal_entry == DEAL_ENTRY_INOUT || deal_entry == DEAL_ENTRY_OUT_BY)
-               {
-                  deals_ready = true;
-                  break;
-               }
-            }
-         }
-      }
-      if(deals_ready) break;
-      Sleep(50);
-      hist_wait_ms += 50;
-   }
-
-   // 4. Resolve the closed chain from account history as the authoritative source
-   ResolveClosedChainFromHistory(idx, id, reason);
-}
+#include "ChainSettlement.mqh"
 
 // ==================================================================
 // MỞ LỆNH MASTER (TẠO CHUỖI MỚI)
@@ -1108,74 +649,39 @@ void ManageTrendDCA_Multi(int idx, int current_orders, ENUM_POSITION_TYPE master
 // ==================================================================
 // KIEM TRA HOP LUU DXY DUAL TF (CONVERGENCE CHECK)
 // ==================================================================
-int CheckDXYConvergence_Dual(int idx)
+void ResetCTDXYSignals(int dxy_idx)
 {
-   int di = G_Pairs[idx].dxy_map_index;
-   if(di < 0) return 0;
-
-   int mainTrap = G_Pairs[idx].trapSignal;
-   int dxyTrapHTF = G_DXY_TrapSignal_HTF[di];
-   int dxyTrapLTF = G_DXY_TrapSignal_LTF[di];
-
-   // Neu main trap chua co tin hieu -> Cho tiep
-   if(mainTrap == 0) return 0;
-
-   // DXY phai co tin hieu tren CA 2 TF
-   if(dxyTrapHTF == 0 || dxyTrapLTF == 0) return 0;
-
-   // DXY HTF va LTF phai cung huong
-   if(dxyTrapHTF != dxyTrapLTF)
-   {
-      PrintFormat("DXY Filter: DXY HTF/LTF XUNG DOT (%s vs %s) -> RESET!",
-                  (dxyTrapHTF == 1 ? "BUY" : "SELL"),
-                  (dxyTrapLTF == 1 ? "BUY" : "SELL"));
-      G_DXY_TrapSignal_HTF[di] = 0;
-      G_DXY_TrapSignal_LTF[di] = 0;
-      return 0;
-   }
-
-   // DXY da dong bo (HTF == LTF), kiem tra hop luu voi cap tien
-   int dxySignal = dxyTrapHTF; // Ca 2 giong nhau, lay 1
-
-   bool converges = false;
-
-   if(G_Pairs[idx].isUSDSecond)
-   {
-      // xxxUSD: Hop luu khi NGUOC CHIEU
-      converges = (mainTrap != dxySignal);
-   }
-   else if(G_Pairs[idx].isUSDFirst)
-   {
-      // USDxxx: Hop luu khi CUNG CHIEU
-      converges = (mainTrap == dxySignal);
-   }
-
-   if(converges)
-   {
-      int finalSignal = mainTrap;
-      G_Pairs[idx].trapSignal = 0;
-      G_DXY_TrapSignal_HTF[di] = 0;
-      G_DXY_TrapSignal_LTF[di] = 0;
-
-      PrintFormat("DXY Filter: HOP LUU DUAL! %s Trap=%s, DXY HTF=%s, DXY LTF=%s -> Vao lenh %s",
-                  G_Pairs[idx].symbol,
-                  (mainTrap == 1 ? "BUY" : "SELL"),
-                  (dxyTrapHTF == 1 ? "BUY" : "SELL"),
-                  (dxyTrapLTF == 1 ? "BUY" : "SELL"),
-                  (finalSignal == 1 ? "BUY" : "SELL"));
-      return finalSignal;
-   }
-   else
-   {
-      PrintFormat("DXY Filter: XUNG DOT! %s Trap=%s, DXY=%s -> RESET!",
-                  G_Pairs[idx].symbol,
-                  (mainTrap == 1 ? "BUY" : "SELL"),
-                  (dxySignal == 1 ? "BUY" : "SELL"));
-      G_Pairs[idx].trapSignal = 0;
-      return 0;
-   }
+   G_DXY_TrapSignal_HTF[dxy_idx] = 0;
+   G_DXY_TrapSignal_LTF[dxy_idx] = 0;
+   G_DXY_TrapSignalTime_HTF[dxy_idx] = 0;
+   G_DXY_TrapSignalTime_LTF[dxy_idx] = 0;
 }
 
+ENUM_CT_DXY_RESULT CheckCTDXYConvergence(int idx, int direction)
+{
+   int di = G_Pairs[idx].dxy_map_index;
+   if(di < 0 || di >= DXY_CONTEXTS || direction == 0) return CT_DXY_WAIT;
+
+   int htf_age = GetDXYClosedBarAge(G_DXY_HTF[di].symbol, G_DXY_HTF[di].ltf, G_DXY_TrapSignalTime_HTF[di]);
+   int ltf_age = GetDXYClosedBarAge(G_DXY_LTF[di].symbol, G_DXY_LTF[di].ltf, G_DXY_TrapSignalTime_LTF[di]);
+   int htf_signal = G_DXY_TrapSignal_HTF[di];
+   int ltf_signal = G_DXY_TrapSignal_LTF[di];
+   if(htf_signal == 0 || ltf_signal == 0 || htf_age < 1 || ltf_age < 1
+      || htf_age > CT_DXY_HTF_MAX_AGE_BARS || ltf_age > CT_DXY_LTF_MAX_AGE_BARS)
+      return CT_DXY_WAIT;
+
+   if(htf_signal != ltf_signal)
+   {
+      ResetCTDXYSignals(di);
+      return CT_DXY_CONFLICT;
+   }
+
+   int expected_dxy = G_Pairs[idx].isUSDFirst ? direction : -direction;
+   if(htf_signal != expected_dxy) return CT_DXY_CONFLICT;
+
+   ResetCTDXYSignals(di);
+   return CT_DXY_ALIGNED;
+}
 
 
 // ==================================================================
@@ -1217,7 +723,7 @@ void ManagePairs()
       {
          // DXY HTF Signal
          int dxyHTF = CheckEntrySignal_DXY_HTF(d);
-         if(dxyHTF != 0 && dxyHTF != G_DXY_TrapSignal_HTF[d])
+         if(dxyHTF != 0)
          {
             G_DXY_TrapSignal_HTF[d] = dxyHTF;
             G_DXY_TrapSignalTime_HTF[d] = iTime(G_DXY_HTF[d].symbol, G_DXY_HTF[d].ltf, 1);
@@ -1227,7 +733,7 @@ void ManagePairs()
 
          // DXY LTF Signal
          int dxyLTF = CheckEntrySignal_DXY_LTF(d);
-         if(dxyLTF != 0 && dxyLTF != G_DXY_TrapSignal_LTF[d])
+         if(dxyLTF != 0)
          {
             G_DXY_TrapSignal_LTF[d] = dxyLTF;
             G_DXY_TrapSignalTime_LTF[d] = iTime(G_DXY_LTF[d].symbol, G_DXY_LTF[d].ltf, 1);
@@ -1245,12 +751,9 @@ void ManagePairs()
       // A. Thu thap thong tin
       int    count = 0;
       double pnl   = 0.0;
-      ulong  found_chain_id = 0;
+      ulong  act_id = G_Pairs[i].active_chain_id;
       ENUM_POSITION_TYPE m_type = (ENUM_POSITION_TYPE)-1;
-      ulong  master_ticket = 0;
       long   oldest_time   = LONG_MAX;
-
-      ulong expected_chain_id = EA_MAGIC_NUMBER * 1000 + i;
 
       for(int k = PositionsTotal()-1; k >= 0; --k)
       {
@@ -1260,17 +763,16 @@ void ManagePairs()
             if(PositionGetString(POSITION_SYMBOL) == sym)
             {
                ulong pos_magic = (ulong)PositionGetInteger(POSITION_MAGIC);
-               if(IsPairChainMagic(i, pos_magic) || (pos_magic == 0 && G_Pairs[i].active_chain_id != 0))
+               if(act_id == 0 && IsPairChainMagic(i, pos_magic)) act_id = pos_magic;
+               if(act_id != 0 && pos_magic == act_id)
                {
                    count++;
                    pnl += ProfitOf(t);
-                   if(found_chain_id == 0 && pos_magic > 0) found_chain_id = pos_magic;
                    
-                   long t_time = (long)PositionGetInteger(POSITION_TIME);
+                    long t_time = (long)PositionGetInteger(POSITION_TIME_MSC);
                    if(t_time < oldest_time)
                    {
                       oldest_time = t_time;
-                      master_ticket = t;
                       m_type = (ENUM_POSITION_TYPE)PositionGetInteger(POSITION_TYPE);
                    }
                }
@@ -1278,17 +780,27 @@ void ManagePairs()
          }
       }
 
+      if(act_id != 0 && G_Pairs[i].active_chain_id == 0)
+      {
+         G_Pairs[i].active_chain_id = act_id;
+         YoogiStateSet("Yoogi_ActiveChainID_" + sym, (double)act_id);
+      }
+      if(act_id != 0 && count == 0)
+      {
+         ResolveClosedChainFromHistory(i, act_id);
+         continue; // Tính lot cho chuỗi mới ở tick sau khi tất toán rổ cũ.
+      }
+
       // B. XU LY LOGIC
       if(count > 0)
       {
          activeChainsCount++;
 
-         ulong act_id = G_Pairs[i].active_chain_id;
-         if(act_id == 0 && found_chain_id != 0) act_id = found_chain_id;
-         if(act_id == 0 && YoogiStateCheck("Yoogi_ActiveChainID_" + sym))
-            act_id = (ulong)YoogiStateGet("Yoogi_ActiveChainID_" + sym);
-         if(act_id == 0) act_id = (ulong)(EA_MAGIC_NUMBER * 1000 + i);
-         G_Pairs[i].active_chain_id = act_id;
+         if(YoogiStateCheck(PendingCloseKey(sym, act_id)))
+         {
+            ContinueChainClosure(i, act_id);
+            continue; // Rổ đang đóng chỉ xử lý lệnh đóng còn lại, không chạy DCA/Runner.
+         }
 
          if(G_Pairs[i].chain_position_count == 0 || G_Pairs[i].active_chain_strategy == "")
          {
@@ -1413,11 +925,6 @@ void ManagePairs()
       }
       else
       {
-         if(G_Pairs[i].active_chain_id != 0)
-         {
-             ResolveClosedChainFromHistory(i, G_Pairs[i].active_chain_id, "BROKER_CLOSE");
-         }
-
          // === DUAL ENTRY ENGINE — SIGNAL MANAGER ===
          if(InpAutoSignalTrading && allow_new_entry && G_Pairs[i].enabled)
          {

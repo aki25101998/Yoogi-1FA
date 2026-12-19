@@ -179,6 +179,7 @@ Cho dù tổng điểm có cao đến đâu, CT Entry **bắt buộc** phải pa
 1. **Auto-Only Architecture**: EA là hệ thống 100% AUTO. Mọi logic liên quan đến Manual Mode đã bị loại bỏ vĩnh viễn và **tuyệt đối không được khôi phục lại**.
 2. **Multi-Symbol**: EA gắn trên chart EURUSD H1, trade 6 cặp: EURUSD, AUDUSD, USDCAD, EURGBP, GBPUSD, NZDUSD. Auto-detect broker suffix.
 3. **Timeframe chuẩn**: HTF = H1, LTF = M5. TF Engine thêm MTF = M15 cho pullback detection.
+4. **Chế độ tài khoản**: Dùng MT5 hedging để giữ từng vị thế DCA độc lập. EA quản lý vị thế theo magic của đúng rổ.
 
 Xem [ghi chú bảo trì EA](docs/BAO_TRI_EA.md) trước khi sửa luồng đặt lệnh, DCA hoặc Recovery.
 
@@ -315,8 +316,8 @@ Khi hệ thống có Debt > 0, TP được tính toán để cover nợ:
 - **Unified per Symbol**: Nợ được gộp chung cho mỗi symbol, **không tách theo strategy** (CT/FT/DUAL).
 - **Strategy-Independent Recovery**: Chuỗi Counter-Trend (CT) bị gãy $\rightarrow$ hoàn toàn có thể được gỡ nợ bởi chuỗi Trend-Following (FT) tiếp theo (và ngược lại). Động cơ nào cho tín hiệu trước, EA sẽ mở lệnh của động cơ đó với khối lượng Recovery (`next_dca_seq`).
 - **Debt Source**: Khi chain bị đóng do MAX_DCA (hoặc lý do khác) với loss < 0 → `Debt += |Loss|`.
-- **Authoritative Resolution**: PnL được tính từ lịch sử deals (DEAL_ENTRY_OUT), **không dùng floating PnL**.
-- **Idempotency**: Mỗi chain chỉ được resolve 1 lần (marker: `Yoogi_Resolved_{symbol}_{chain_id}`).
+- **Authoritative Resolution**: Chốt nợ sau khi lịch sử xác nhận đủ khối lượng mở và đóng của rổ. PnL ròng gồm profit, commission, swap và fee từ các deal gắn với vị thế.
+- **Idempotency**: Lưu trạng thái nợ cuối cùng trước khi hạch toán qua marker `Yoogi_Resolved_{symbol}_{chain_id}`. Nếu MT5 khởi động lại giữa chừng, EA áp dụng lại đúng kết quả đã lưu.
 
 ### 9.2 Tiered Recovery
 

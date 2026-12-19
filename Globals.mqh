@@ -244,7 +244,6 @@ struct PairContext
    int      htf_trap_signal;          // Bẫy HTF: 1(BUY), -1(SELL), 0(NONE)
 
    // --- DXY TRAP STATE ---
-   int      trapSignal;       // Tín hiệu bẫy: 1(BUY), -1(SELL), 0(NONE)
    bool     isUSDPair;        // Cặp tiền có chứa USD?
    bool     isUSDFirst;       // USD nằm đầu? (USDCAD)
    bool     isUSDSecond;      // USD nằm sau? (EURUSD)
@@ -502,6 +501,9 @@ TrendFollowingContext G_TF[TOTAL_PAIRS];
 CTrade  trade;
 
 // --- DXY GLOBALS (DUAL TF) ---
+enum ENUM_CT_DXY_RESULT { CT_DXY_CONFLICT = -1, CT_DXY_WAIT = 0, CT_DXY_ALIGNED = 1 };
+const int CT_DXY_HTF_MAX_AGE_BARS = 48;
+const int CT_DXY_LTF_MAX_AGE_BARS = 288;
 PairContext G_DXY_HTF[DXY_CONTEXTS];     // DXY context trên TF lớn
 PairContext G_DXY_LTF[DXY_CONTEXTS];     // DXY context trên TF nhỏ
 int         G_DXY_TrapSignal_HTF[DXY_CONTEXTS]; // DXY trap signal HTF
@@ -1002,7 +1004,6 @@ void InitGlobals()
       G_TF[i].tf_setup_id = 0;
 
       // --- PHAT HIEN USD & MAP DXY ---
-      G_Pairs[i].trapSignal = 0;
       G_Pairs[i].dxy_map_index = -1;
       string bn = G_Pairs[i].base_name;
 
@@ -1251,6 +1252,72 @@ bool IsSystemInRecovery(int idx)
    return (G_Pairs[idx].system_debt > 0.001);
 }
 
+struct RecoverySnapshot
+{
+   double debt;
+   int level;
+   int sequence;
+   bool partial_recovery;
+};
+
+void ReadCurrentRecovery(int idx, RecoverySnapshot &state)
+{
+   state.debt = GetSystemDebt(idx);
+   state.level = GetSystemRecLvl(idx);
+   state.sequence = GetSystemDCASeq(idx);
+   state.partial_recovery = G_Pairs[idx].system_debt_partially_recovered;
+}
+
+bool SaveRecoverySnapshot(const string key, const RecoverySnapshot &state)
+{
+   return YoogiStateSet(key + "_Debt", state.debt) != 0
+          && YoogiStateSet(key + "_Level", state.level) != 0
+          && YoogiStateSet(key + "_Seq", state.sequence) != 0
+          && YoogiStateSet(key + "_Partial", state.partial_recovery ? 1.0 : 0.0) != 0;
+}
+
+bool LoadRecoverySnapshot(const string key, RecoverySnapshot &state)
+{
+   if(!YoogiStateCheck(key + "_Debt") || !YoogiStateCheck(key + "_Level")
+      || !YoogiStateCheck(key + "_Seq") || !YoogiStateCheck(key + "_Partial")) return false;
+   state.debt = YoogiStateGet(key + "_Debt");
+   state.level = (int)YoogiStateGet(key + "_Level");
+   state.sequence = (int)YoogiStateGet(key + "_Seq");
+   state.partial_recovery = YoogiStateGet(key + "_Partial") > 0.5;
+   return true;
+}
+
+void DeleteRecoverySnapshot(const string key)
+{
+   YoogiStateDel(key + "_Debt");
+   YoogiStateDel(key + "_Level");
+   YoogiStateDel(key + "_Seq");
+   YoogiStateDel(key + "_Partial");
+}
+
+bool ApplyRecoverySnapshot(int idx, const RecoverySnapshot &state)
+{
+   string sym = G_Pairs[idx].symbol;
+   if(YoogiStateSet("Yoogi_SystemDebt_" + sym, state.debt) == 0
+      || YoogiStateSet("Yoogi_SystemRecLvl_" + sym, state.level) == 0
+      || YoogiStateSet("Yoogi_SystemDCASeq_" + sym, state.sequence) == 0
+      || YoogiStateSet("Yoogi_SystemPartialRec_" + sym, state.partial_recovery ? 1.0 : 0.0) == 0)
+      return false;
+
+   G_Pairs[idx].system_debt = state.debt;
+   G_Pairs[idx].system_recovery_active = (state.debt > 0.001);
+   G_Pairs[idx].system_recovery_level = state.level;
+   G_Pairs[idx].system_dca_sequence = state.sequence;
+   G_Pairs[idx].system_debt_partially_recovered = state.partial_recovery;
+   return true;
+}
+
+double NetDealProfit(ulong ticket)
+{
+   return HistoryDealGetDouble(ticket, DEAL_PROFIT) + HistoryDealGetDouble(ticket, DEAL_COMMISSION)
+          + HistoryDealGetDouble(ticket, DEAL_SWAP) + HistoryDealGetDouble(ticket, DEAL_FEE);
+}
+
 // ======================================================================
 // Legacy Strategy State Accessors (BACKWARD COMPATIBILITY ONLY - metadata/stats)
 // These are NO LONGER authoritative for Recovery decisions.
@@ -1371,6 +1438,12 @@ bool IsPairChainMagic(int idx, ulong magic)
    if(magic == (ulong)(EA_MAGIC_NUMBER * 1000 + idx)) return true;
    if(magic / 100000000000ULL == (ulong)EA_MAGIC_NUMBER && (magic % 10ULL) == (ulong)idx) return true;
    return false;
+}
+
+bool IsManagedPairPosition(int idx, ulong magic)
+{
+   ulong active_id = G_Pairs[idx].active_chain_id;
+   return active_id != 0 ? magic == active_id : IsPairChainMagic(idx, magic);
 }
 
 // Extract DCA sequence number from order/deal comment e.g. "CT | DCA 3" -> 3

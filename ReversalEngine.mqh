@@ -1078,16 +1078,15 @@ bool ValidateHardRequirements(int idx, int direction, string &rejectReason)
    // 7. DXY không chống lại setup (nếu áp dụng)
    if(G_Pairs[idx].isUSDPair && g_dxy_available && InpUseDXYReference)
    {
-      G_Pairs[idx].trapSignal = direction;
-      int dxy_signal = CheckDXYConvergence_Dual(idx);
+      ENUM_CT_DXY_RESULT dxy = CheckCTDXYConvergence(idx, direction);
       
-      if(dxy_signal == 0)
+      if(dxy == CT_DXY_WAIT)
       {
          CTDiag_RecordDXY(idx, 0);
          rejectReason = "DXY_NOT_READY";
          return false;
       }
-      if(dxy_signal != direction)
+      if(dxy == CT_DXY_CONFLICT)
       {
          CTDiag_RecordDXY(idx, -1);
          rejectReason = "DXY_CONFLICT";

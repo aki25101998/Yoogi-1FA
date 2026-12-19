@@ -191,7 +191,7 @@ void UpdateDisplay()
             if(PositionGetString(POSITION_SYMBOL) == sym)
             {
                ulong pos_magic = (ulong)PositionGetInteger(POSITION_MAGIC);
-               if(IsPairChainMagic(i, pos_magic) || (pos_magic == 0 && G_Pairs[i].active_chain_id != 0))
+               if(IsManagedPairPosition(i, pos_magic))
                {
                   pair_orders++;
                }

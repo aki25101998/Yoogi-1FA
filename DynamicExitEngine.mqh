@@ -1001,6 +1001,28 @@ bool IsRunnerStopped(int idx, double current_price)
 // ==================================================================
 // HYBRID SCALP-AND-RUN: FT ORDER 1 PARTIAL CLOSE (50/50)
 // ==================================================================
+bool ReadFTPartialProfit(ulong position_id, ulong order_ticket, ulong deal_ticket, double volume, double &net)
+{
+   net = 0.0;
+   if(!HistorySelectByPosition(position_id)) return false;
+   double matched_volume = 0.0;
+   double profit = 0.0;
+   for(int i = 0; i < HistoryDealsTotal(); i++)
+   {
+      ulong deal = HistoryDealGetTicket(i);
+      if(deal == 0) continue;
+      bool matches = order_ticket > 0 ? (ulong)HistoryDealGetInteger(deal, DEAL_ORDER) == order_ticket
+                                       : deal == deal_ticket;
+      if(!matches) continue;
+      if(HistoryDealGetInteger(deal, DEAL_ENTRY) == DEAL_ENTRY_OUT)
+         matched_volume += HistoryDealGetDouble(deal, DEAL_VOLUME);
+      profit += NetDealProfit(deal);
+   }
+   if(MathAbs(matched_volume - volume) > 0.00000001) return false;
+   net = profit;
+   return true;
+}
+
 bool ExecuteFTPartialClose(int idx, double current_price)
 {
    if(!G_TradeProfile[idx].is_valid) return false;
@@ -1013,6 +1035,7 @@ bool ExecuteFTPartialClose(int idx, double current_price)
 
    // 1. Locate the single position
    ulong ticket = 0;
+   ulong position_id = 0;
    double vol = 0.0;
    int pos_count = 0;
 
@@ -1025,6 +1048,7 @@ bool ExecuteFTPartialClose(int idx, double current_price)
             (ulong)PositionGetInteger(POSITION_MAGIC) == chain_id)
          {
             ticket = t;
+            position_id = (ulong)PositionGetInteger(POSITION_IDENTIFIER);
             vol = PositionGetDouble(POSITION_VOLUME);
             pos_count++;
          }
@@ -1063,7 +1087,7 @@ bool ExecuteFTPartialClose(int idx, double current_price)
    }
 
    // Case B: Normal volume (>= 0.02 lot) -> Close 50%
-   double bal_before = AccountInfoDouble(ACCOUNT_BALANCE);
+   trade.SetExpertMagicNumber(chain_id);
    bool closed = trade.PositionClosePartial(ticket, half_vol);
    if(!closed || !TradeResultHasDeal())
    {
@@ -1073,50 +1097,40 @@ bool ExecuteFTPartialClose(int idx, double current_price)
    }
 
    double closed_vol = trade.ResultVolume();
-   Sleep(50);
-   double bal_after = AccountInfoDouble(ACCOUNT_BALANCE);
-   double realized_profit = bal_after - bal_before;
-   if(realized_profit <= 0.0)
-   {
-      double pip_val = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE);
-      if(pip_val <= 0.0) pip_val = 1.0;
-      realized_profit = pips_won * 10.0 * pip_val * closed_vol;
-   }
+   double realized_profit = 0.0;
+   bool profit_ready = ReadFTPartialProfit(position_id, trade.ResultOrder(), trade.ResultDeal(), closed_vol, realized_profit);
 
    G_TradeProfile[idx].ft_partial_closed = true;
    G_TradeProfile[idx].ft_partial_vol = closed_vol;
-   G_TradeProfile[idx].ft_partial_profit = realized_profit;
+   G_TradeProfile[idx].ft_partial_profit = 0.0; // Tr??ng c? ch? d?ng ?? ??c profile t? c?c b?n tr??c.
    G_TradeProfile[idx].ft_partial_time = TimeCurrent();
+   ActivateRunner(idx, current_price); // L?u tr?ng th?i ch?t xong tr??c khi thay ??i n?.
 
-   // Settle Debt if in Recovery Mode
-   double debt_before = GetSystemDebt(idx);
-   if(debt_before > 0.001 && realized_profit > 0.0)
+   RecoverySnapshot before;
+   ReadCurrentRecovery(idx, before);
+   double debt_reduction = (profit_ready && before.debt > 0.001) ? MathMin(before.debt, MathMax(0.0, realized_profit)) : 0.0;
+   if(debt_reduction > 0.0)
    {
-      double debt_reduction = MathMin(debt_before, realized_profit);
-      double debt_after = debt_before - debt_reduction;
-      SetSystemDebt(idx, debt_after);
-      if(debt_after <= 0.00001)
+      string credit_key = "Yoogi_FT_Credit_" + sym + "_" + IntegerToString(chain_id);
+      if(SaveRecoverySnapshot(credit_key, before) && YoogiStateSet(credit_key, debt_reduction) != 0)
       {
-         SetSystemRecLvl(idx, 0);
-         G_Pairs[idx].system_debt_partially_recovered = false;
+         if(!MQLInfoInteger(MQL_TESTER)) GlobalVariablesFlush();
+         RecoverySnapshot after = before;
+         after.debt = before.debt - debt_reduction;
+         if(after.debt <= 0.00001)
+         {
+            after.debt = 0.0;
+            after.level = 0;
+         }
+         after.partial_recovery = (after.debt > 0.0);
+         if(ApplyRecoverySnapshot(idx, after))
+            PrintFormat("[RECOVERY PARTIAL CLOSED] SYMBOL=%s CHAIN_ID=%I64u NET=%.2f CREDIT=%.2f DEBT_AFTER=%.2f",
+                        sym, chain_id, realized_profit, debt_reduction, after.debt);
       }
-      else
-      {
-         G_Pairs[idx].system_debt_partially_recovered = true;
-      }
-      PrintFormat("\n[RECOVERY PARTIAL CLOSED]\nSYMBOL=%s\nSTRATEGY=FT\nCHAIN_ID=%I64u\nPartialProfit=%.2f\nDebtBefore=%.2f\nDebtReduction=%.2f\nDebtAfter=%.2f\nClosedVol=%.2f\nRemainingVol=%.2f",
-                  sym, chain_id, realized_profit, debt_before, debt_reduction, debt_after, closed_vol, (vol - closed_vol));
-   }
-   else
-   {
-      PrintFormat("\n[HYBRID SCALP-AND-RUN]\nSYMBOL=%s\nSTRATEGY=FT\nCHAIN_ID=%I64u\nSTAGE=TP1_PARTIAL_50\nClosedVol=%.2f\nRemainingVol=%.2f\nRealizedProfit=%.2f\nPipsWon=%.1f",
-                  sym, chain_id, closed_vol, (vol - closed_vol), realized_profit, pips_won);
    }
 
-   // Activate Runner Mode for the remaining 50% (initializes TP2, sets stage 1, locks SL at Entry + 3 pips)
-   ActivateRunner(idx, current_price);
-
-   SaveTradeProfile(idx, chain_id);
+   PrintFormat("[HYBRID SCALP-AND-RUN] SYMBOL=%s CHAIN_ID=%I64u STAGE=TP1_PARTIAL_50 ClosedVol=%.2f RemainingVol=%.2f RealizedProfit=%.2f PipsWon=%.1f PNL_STATUS=%s",
+               sym, chain_id, closed_vol, vol - closed_vol, realized_profit, pips_won, profit_ready ? "CONFIRMED" : "WAIT_FINAL_HISTORY");
    return true;
 }
 

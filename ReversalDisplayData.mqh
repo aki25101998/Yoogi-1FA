@@ -312,7 +312,7 @@ void PopulateUnifiedDisplayFields(int idx, ReversalDisplayData &data)
             if(PositionGetString(POSITION_SYMBOL) == G_Pairs[idx].symbol)
             {
                 ulong magic = (ulong)PositionGetInteger(POSITION_MAGIC);
-                if(IsPairChainMagic(idx, magic) || (magic == 0 && G_Pairs[idx].active_chain_id != 0))
+                if(IsManagedPairPosition(idx, magic))
                 {
                     count++;
                     pnl += ProfitOf(t);
