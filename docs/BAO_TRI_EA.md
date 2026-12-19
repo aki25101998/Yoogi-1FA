@@ -6,6 +6,11 @@
 - Sau rổ thua, khi có tín hiệu vào lệnh mới, Recovery tiếp tục từ số thứ tự DCA đã lưu. Ví dụ, nếu chuỗi thua kết thúc ở DCA 3 thì cơ hội tiếp theo bắt đầu ở DCA 4. Giữ hệ số 1,3, bước làm tròn lot và quy tắc hoàn trả nợ hiện hành. Khi trả hết nợ, chuỗi kế tiếp bắt đầu lại ở DCA 1.
 - `InpRiskPercent` là tham số tính lot cơ sở. Giá trị `0` chặn mở vị thế mới, bao gồm DCA cho rổ đang mở. Các điều kiện đóng rổ hiện hành vẫn áp dụng.
 
+## Danh sách giao dịch
+
+- EA giao dịch EURUSD, AUDUSD, USDCAD, EURGBP và NZDUSD. GBPUSD đã được rút khỏi chiến lược. MT5 có thể dùng giá GBPUSD để quy đổi lời/lỗ EURGBP sang USD trong Tester.
+- Mã magic của NZDUSD giữ số 5 để bản mới nhận diện vị thế cũ. Khoản nợ và số thứ tự DCA vẫn dùng khóa theo mã cặp tiền. Xử lý rổ GBPUSD còn mở bằng bản đang quản lý rổ đó trước khi thay EA trên tài khoản giao dịch.
+
 ## Các lỗi đã sửa
 
 | Trường hợp | Hành vi cần kiểm tra khi sửa tiếp |

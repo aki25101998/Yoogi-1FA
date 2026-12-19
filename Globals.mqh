@@ -11,8 +11,8 @@
 // ==================================================================
 // HẰNG SỐ & CẤU HÌNH GIỚI HẠN
 // ==================================================================
-#define TOTAL_PAIRS 6   // Tổng cộng 6 cặp tiền
-#define DXY_CONTEXTS 6 // So luong DXY context dong bo voi 6 cap
+#define TOTAL_PAIRS 5
+#define DXY_CONTEXTS TOTAL_PAIRS
 #define EA_MAGIC_NUMBER 1
 
 // --- GIỚI HẠN HOẠT ĐỘNG (Dựa trên Virtual Balance) ---
@@ -293,19 +293,17 @@ double GetPairCTRequiredScore(int idx)
    if(base == "EURUSD") return InpEURUSD_CT_Score;
    if(base == "AUDUSD") return InpAUDUSD_CT_Score;
    if(base == "USDCAD") return InpUSDCAD_CT_Score;
-   if(base == "GBPUSD") return InpGBPUSD_CT_Score;
    if(base == "NZDUSD") return InpNZDUSD_CT_Score;
    if(base == "EURGBP") return 100.0;
 
-   // Fallback theo index (0=EURUSD, 1=AUDUSD, 2=USDCAD, 3=EURGBP, 4=GBPUSD, 5=NZDUSD)
+   // Fallback theo index (0=EURUSD, 1=AUDUSD, 2=USDCAD, 3=EURGBP, 4=NZDUSD)
    switch(idx)
    {
       case 0: return InpEURUSD_CT_Score;
       case 1: return InpAUDUSD_CT_Score;
       case 2: return InpUSDCAD_CT_Score;
       case 3: return 100.0;
-      case 4: return InpGBPUSD_CT_Score;
-      case 5: return InpNZDUSD_CT_Score;
+      case 4: return InpNZDUSD_CT_Score;
       default: return 100.0;
    }
 }
@@ -317,19 +315,17 @@ double GetPairTFRequiredScore(int idx)
    if(base == "EURUSD") return InpEURUSD_TF_Score;
    if(base == "AUDUSD") return InpAUDUSD_TF_Score;
    if(base == "USDCAD") return InpUSDCAD_TF_Score;
-   if(base == "GBPUSD") return InpGBPUSD_TF_Score;
    if(base == "NZDUSD") return InpNZDUSD_TF_Score;
    if(base == "EURGBP") return 100.0;
 
-   // Fallback theo index (0=EURUSD, 1=AUDUSD, 2=USDCAD, 3=EURGBP, 4=GBPUSD, 5=NZDUSD)
+   // Fallback theo index (0=EURUSD, 1=AUDUSD, 2=USDCAD, 3=EURGBP, 4=NZDUSD)
    switch(idx)
    {
       case 0: return InpEURUSD_TF_Score;
       case 1: return InpAUDUSD_TF_Score;
       case 2: return InpUSDCAD_TF_Score;
       case 3: return 100.0;
-      case 4: return InpGBPUSD_TF_Score;
-      case 5: return InpNZDUSD_TF_Score;
+      case 4: return InpNZDUSD_TF_Score;
       default: return 100.0;
    }
 }
@@ -559,8 +555,10 @@ int     activeChainsCount = 0;
 // DANH SÁCH TÊN CHUẨN (5 CẶP)
 // ==================================================================
 string StandardBaseNames[TOTAL_PAIRS] = {
-   "EURUSD", "AUDUSD", "USDCAD", "EURGBP", "GBPUSD", "NZDUSD"
+   "EURUSD", "AUDUSD", "USDCAD", "EURGBP", "NZDUSD"
 };
+// Giữ mã rổ của NZDUSD để nhận diện vị thế từ các phiên bản trước.
+const int PairMagicSlots[TOTAL_PAIRS] = {0, 1, 2, 3, 5};
 
 // ==================================================================
 // AUTO-DETECT SUFFIX (HỖ TRỢ MỌI CHART)
@@ -573,18 +571,13 @@ string GetBrokerSymbol(string std_name)
    // 2. Nếu không, tìm quy luật từ chart hiện tại
    string current_chart_sym = _Symbol;
 
-   // List base để detect suffix
-   string CommonBases[] = {
-      "EURUSD", "AUDUSD", "USDCAD", "EURGBP", "GBPUSD", "NZDUSD"
-   };
-
    string prefix = "";
    string suffix = "";
    bool   detected = false;
 
-   for(int i = 0; i < ArraySize(CommonBases); i++)
+   for(int i = 0; i < TOTAL_PAIRS; i++)
    {
-      string base = CommonBases[i];
+      string base = StandardBaseNames[i];
       int pos = StringFind(current_chart_sym, base);
 
       if(pos >= 0)
@@ -1016,7 +1009,7 @@ void InitGlobals()
       }
       else if(StringFind(bn, "USD") > 0)
       {
-         // xxxUSD (VD: EURUSD, AUDUSD, GBPUSD, NZDUSD)
+         // xxxUSD (VD: EURUSD, AUDUSD, NZDUSD)
          G_Pairs[i].isUSDPair  = true;
          G_Pairs[i].isUSDFirst = false;
          G_Pairs[i].isUSDSecond = true;
@@ -1149,7 +1142,7 @@ double CalculateAutoTP(string sym, double balance)
       percentage = 0.004;
 
    // Nhóm biến động cao hơn (biên độ mở rộng)
-   else if(SymbolHas(s, "AUDUSD") || SymbolHas(s, "GBPUSD"))
+   else if(SymbolHas(s, "AUDUSD"))
       percentage = 0.006;
 
    // Các nhóm còn lại giữ 0.005 (USDCAD, EURGBP, NZDUSD...)
@@ -1414,7 +1407,7 @@ ulong GenerateUniqueChainID(int idx)
 {
    string sym = G_Pairs[idx].symbol;
    datetime now = TimeCurrent();
-   ulong base_id = (ulong)EA_MAGIC_NUMBER * 100000000000ULL + (ulong)now * 10ULL + (ulong)idx;
+   ulong base_id = (ulong)EA_MAGIC_NUMBER * 100000000000ULL + (ulong)now * 10ULL + (ulong)PairMagicSlots[idx];
    
    ulong last_id = 0;
    string gv_last = "Yoogi_LastChainID_" + sym;
@@ -1435,8 +1428,9 @@ bool IsPairChainMagic(int idx, ulong magic)
 {
    if(magic == 0) return false;
    if(G_Pairs[idx].active_chain_id != 0 && magic == G_Pairs[idx].active_chain_id) return true;
-   if(magic == (ulong)(EA_MAGIC_NUMBER * 1000 + idx)) return true;
-   if(magic / 100000000000ULL == (ulong)EA_MAGIC_NUMBER && (magic % 10ULL) == (ulong)idx) return true;
+   ulong slot = (ulong)PairMagicSlots[idx];
+   if(magic == (ulong)EA_MAGIC_NUMBER * 1000ULL + slot) return true;
+   if(magic / 100000000000ULL == (ulong)EA_MAGIC_NUMBER && (magic % 10ULL) == slot) return true;
    return false;
 }
 
