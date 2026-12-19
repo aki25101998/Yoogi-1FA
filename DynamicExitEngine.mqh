@@ -78,7 +78,7 @@ void SaveTradeProfile(int idx, ulong chain_id);
 void LoadTradeProfile(int idx, ulong chain_id);
 void ClearTradeProfilePersistence(int idx, ulong chain_id);
 double GetBasketTPPrice(int idx, double avg_entry, int direction);
-void UpdateBreakEvenState(int idx);
+void UpdateBreakEvenState(int idx, double current_price);
 bool IsBreakEvenStopped(int idx, double current_price, int direction);
 bool ExecuteFTPartialClose(int idx, double current_price);
 double CalcH1TargetTP2(int idx, int direction, double entry);
@@ -570,7 +570,7 @@ void ResetTradeProfile(int idx)
 // TP COMPRESSION — Reduce TP when conditions deteriorate
 // ==================================================================
 // Returns true if TP was compressed
-bool TryTPCompression(int idx)
+bool TryTPCompression(int idx, double current_price)
 {
    if(!InpEnableTPCompression) return false;
    if(!G_TradeProfile[idx].is_valid) return false;
@@ -581,8 +581,6 @@ bool TryTPCompression(int idx)
    double current_tp = G_TradeProfile[idx].current_dynamic_tp;
 
    // --- Check minimum profit before compression ---
-   double current_price = (direction == 1) ? SymbolInfoDouble(sym, SYMBOL_BID)
-                                           : SymbolInfoDouble(sym, SYMBOL_ASK);
    double profit_pips = 0.0;
    if(direction == 1)
       profit_pips = PriceToPips(idx, current_price - entry);
@@ -849,7 +847,7 @@ double CalcM15SwingTrailingStop(int idx, int direction)
    return 0.0; // No valid swing found yet
 }
 
-void ActivateRunner(int idx)
+void ActivateRunner(int idx, double current_price)
 {
    if(G_TradeProfile[idx].runner_active) return;
 
@@ -857,9 +855,6 @@ void ActivateRunner(int idx)
    int direction = G_TradeProfile[idx].direction;
    double entry = G_TradeProfile[idx].entry_price;
    if(entry <= 0.0) return;
-
-   double current_price = (direction == 1) ? SymbolInfoDouble(sym, SYMBOL_BID)
-                                           : SymbolInfoDouble(sym, SYMBOL_ASK);
 
    // Calculate Extended TP2 target if not already set
    if(G_TradeProfile[idx].runner_tp2_price <= 0.0)
@@ -877,6 +872,10 @@ void ActivateRunner(int idx)
    G_TradeProfile[idx].runner_trail_price = safe_stop;
 
    G_TradeProfile[idx].runner_active = true;
+   // Quy tắc Runner tại Điều 8.3 thay cho stop Break-Even của rổ trước TP1.
+   G_TradeProfile[idx].be_active = false;
+   G_TradeProfile[idx].be_stop_price = 0.0;
+   G_TradeProfile[idx].be_stage = 0;
    SaveTradeProfile(idx, G_Pairs[idx].active_chain_id);
 
    // --- LOG ---
@@ -889,7 +888,7 @@ void ActivateRunner(int idx)
 }
 
 // Update runner trailing stop (move trail only in favor direction)
-void UpdateRunnerTrail(int idx)
+void UpdateRunnerTrail(int idx, double current_price)
 {
    if(!G_TradeProfile[idx].runner_active) return;
 
@@ -897,10 +896,6 @@ void UpdateRunnerTrail(int idx)
    int direction = G_TradeProfile[idx].direction;
    double entry = G_TradeProfile[idx].entry_price;
    if(entry <= 0.0) return;
-
-   double current_price = (direction == 1) ? SymbolInfoDouble(sym, SYMBOL_BID)
-                                           : SymbolInfoDouble(sym, SYMBOL_ASK);
-   if(current_price <= 0.0) return;
 
    double profit_pips = (direction == 1) ? PriceToPips(idx, current_price - entry)
                                          : PriceToPips(idx, entry - current_price);
@@ -988,14 +983,12 @@ void UpdateRunnerTrail(int idx)
 }
 
 // Check if runner trailing stop is hit → should exit
-bool IsRunnerStopped(int idx)
+bool IsRunnerStopped(int idx, double current_price)
 {
    if(!G_TradeProfile[idx].runner_active) return false;
+   if(G_TradeProfile[idx].runner_trail_price <= 0.0) return false;
 
-   string sym = G_Pairs[idx].symbol;
    int direction = G_TradeProfile[idx].direction;
-   double current_price = (direction == 1) ? SymbolInfoDouble(sym, SYMBOL_BID)
-                                           : SymbolInfoDouble(sym, SYMBOL_ASK);
 
    if(direction == 1 && current_price <= G_TradeProfile[idx].runner_trail_price)
       return true;
@@ -1061,7 +1054,7 @@ bool ExecuteFTPartialClose(int idx, double current_price)
       G_TradeProfile[idx].ft_partial_time = TimeCurrent();
 
       // Activate Runner mode for entire position (initializes TP2, sets stage 1, locks SL at Entry + 3 pips)
-      ActivateRunner(idx);
+      ActivateRunner(idx, current_price);
 
       SaveTradeProfile(idx, chain_id);
       PrintFormat("[%s] >>> [HYBRID SCALP-AND-RUN] FT Order 1 TP Hit (Vol=%.2f <= MinVol): Cannot split, transitioning 100% to Runner (TP2=%.5f / %.1f pips, Trail=%.5f)",
@@ -1121,7 +1114,7 @@ bool ExecuteFTPartialClose(int idx, double current_price)
    }
 
    // Activate Runner Mode for the remaining 50% (initializes TP2, sets stage 1, locks SL at Entry + 3 pips)
-   ActivateRunner(idx);
+   ActivateRunner(idx, current_price);
 
    SaveTradeProfile(idx, chain_id);
    return true;
@@ -1522,26 +1515,26 @@ void SaveTradeProfile(int idx, ulong chain_id)
    string sym = G_Pairs[idx].symbol;
    string id_str = IntegerToString(chain_id);
 
-   GlobalVariableSet("Yoogi_DynTP_Valid_" + sym + "_" + id_str, 1.0);
-   GlobalVariableSet("Yoogi_DynTP_Strat_" + sym + "_" + id_str, (double)G_TradeProfile[idx].strategy_type);
-   GlobalVariableSet("Yoogi_DynTP_Dir_" + sym + "_" + id_str, (double)G_TradeProfile[idx].direction);
-   GlobalVariableSet("Yoogi_DynTP_Entry_" + sym + "_" + id_str, G_TradeProfile[idx].entry_price);
-   GlobalVariableSet("Yoogi_DynTP_ATR_" + sym + "_" + id_str, G_TradeProfile[idx].initial_atr);
-   GlobalVariableSet("Yoogi_DynTP_Init_" + sym + "_" + id_str, G_TradeProfile[idx].initial_dynamic_tp);
-   GlobalVariableSet("Yoogi_DynTP_Curr_" + sym + "_" + id_str, G_TradeProfile[idx].current_dynamic_tp);
-   GlobalVariableSet("Yoogi_DynTP_Price_" + sym + "_" + id_str, G_TradeProfile[idx].tp_price);
-   GlobalVariableSet("Yoogi_Runner_Active_" + sym + "_" + id_str, G_TradeProfile[idx].runner_active ? 1.0 : 0.0);
-   GlobalVariableSet("Yoogi_Runner_Trail_" + sym + "_" + id_str, G_TradeProfile[idx].runner_trail_price);
-   GlobalVariableSet("Yoogi_Runner_TP2_" + sym + "_" + id_str, G_TradeProfile[idx].runner_tp2_price);
-   GlobalVariableSet("Yoogi_Runner_TP2Pips_" + sym + "_" + id_str, G_TradeProfile[idx].runner_tp2_pips);
-   GlobalVariableSet("Yoogi_Runner_Stage_" + sym + "_" + id_str, (double)G_TradeProfile[idx].runner_stage);
-   GlobalVariableSet("Yoogi_DynTP_Compress_" + sym + "_" + id_str, G_TradeProfile[idx].compression_active ? 1.0 : 0.0);
-   GlobalVariableSet("Yoogi_DynTP_LastComp_" + sym + "_" + id_str, G_TradeProfile[idx].last_compression_tp);
-   GlobalVariableSet("Yoogi_BE_Active_" + sym + "_" + id_str, G_TradeProfile[idx].be_active ? 1.0 : 0.0);
-   GlobalVariableSet("Yoogi_BE_Stop_" + sym + "_" + id_str, G_TradeProfile[idx].be_stop_price);
-   GlobalVariableSet("Yoogi_BE_Stage_" + sym + "_" + id_str, (double)G_TradeProfile[idx].be_stage);
-   GlobalVariableSet("Yoogi_FT_PartClosed_" + sym + "_" + id_str, G_TradeProfile[idx].ft_partial_closed ? 1.0 : 0.0);
-   GlobalVariableSet("Yoogi_FT_PartProfit_" + sym + "_" + id_str, G_TradeProfile[idx].ft_partial_profit);
+   YoogiStateSet("Yoogi_DynTP_Valid_" + sym + "_" + id_str, 1.0);
+   YoogiStateSet("Yoogi_DynTP_Strat_" + sym + "_" + id_str, (double)G_TradeProfile[idx].strategy_type);
+   YoogiStateSet("Yoogi_DynTP_Dir_" + sym + "_" + id_str, (double)G_TradeProfile[idx].direction);
+   YoogiStateSet("Yoogi_DynTP_Entry_" + sym + "_" + id_str, G_TradeProfile[idx].entry_price);
+   YoogiStateSet("Yoogi_DynTP_ATR_" + sym + "_" + id_str, G_TradeProfile[idx].initial_atr);
+   YoogiStateSet("Yoogi_DynTP_Init_" + sym + "_" + id_str, G_TradeProfile[idx].initial_dynamic_tp);
+   YoogiStateSet("Yoogi_DynTP_Curr_" + sym + "_" + id_str, G_TradeProfile[idx].current_dynamic_tp);
+   YoogiStateSet("Yoogi_DynTP_Price_" + sym + "_" + id_str, G_TradeProfile[idx].tp_price);
+   YoogiStateSet("Yoogi_Runner_Active_" + sym + "_" + id_str, G_TradeProfile[idx].runner_active ? 1.0 : 0.0);
+   YoogiStateSet("Yoogi_Runner_Trail_" + sym + "_" + id_str, G_TradeProfile[idx].runner_trail_price);
+   YoogiStateSet("Yoogi_Runner_TP2_" + sym + "_" + id_str, G_TradeProfile[idx].runner_tp2_price);
+   YoogiStateSet("Yoogi_Runner_TP2Pips_" + sym + "_" + id_str, G_TradeProfile[idx].runner_tp2_pips);
+   YoogiStateSet("Yoogi_Runner_Stage_" + sym + "_" + id_str, (double)G_TradeProfile[idx].runner_stage);
+   YoogiStateSet("Yoogi_DynTP_Compress_" + sym + "_" + id_str, G_TradeProfile[idx].compression_active ? 1.0 : 0.0);
+   YoogiStateSet("Yoogi_DynTP_LastComp_" + sym + "_" + id_str, G_TradeProfile[idx].last_compression_tp);
+   YoogiStateSet("Yoogi_BE_Active_" + sym + "_" + id_str, G_TradeProfile[idx].be_active ? 1.0 : 0.0);
+   YoogiStateSet("Yoogi_BE_Stop_" + sym + "_" + id_str, G_TradeProfile[idx].be_stop_price);
+   YoogiStateSet("Yoogi_BE_Stage_" + sym + "_" + id_str, (double)G_TradeProfile[idx].be_stage);
+   YoogiStateSet("Yoogi_FT_PartClosed_" + sym + "_" + id_str, G_TradeProfile[idx].ft_partial_closed ? 1.0 : 0.0);
+   YoogiStateSet("Yoogi_FT_PartProfit_" + sym + "_" + id_str, G_TradeProfile[idx].ft_partial_profit);
 }
 
 void LoadTradeProfile(int idx, ulong chain_id)
@@ -1550,27 +1543,27 @@ void LoadTradeProfile(int idx, ulong chain_id)
    string sym = G_Pairs[idx].symbol;
    string id_str = IntegerToString(chain_id);
 
-   if(GlobalVariableCheck("Yoogi_DynTP_Valid_" + sym + "_" + id_str))
+   if(YoogiStateCheck("Yoogi_DynTP_Valid_" + sym + "_" + id_str))
    {
-      G_TradeProfile[idx].strategy_type       = (int)GlobalVariableGet("Yoogi_DynTP_Strat_" + sym + "_" + id_str);
-      G_TradeProfile[idx].direction           = (int)GlobalVariableGet("Yoogi_DynTP_Dir_" + sym + "_" + id_str);
-      G_TradeProfile[idx].entry_price         = GlobalVariableGet("Yoogi_DynTP_Entry_" + sym + "_" + id_str);
-      G_TradeProfile[idx].initial_atr         = GlobalVariableGet("Yoogi_DynTP_ATR_" + sym + "_" + id_str);
-      G_TradeProfile[idx].initial_dynamic_tp  = GlobalVariableGet("Yoogi_DynTP_Init_" + sym + "_" + id_str);
-      G_TradeProfile[idx].current_dynamic_tp  = GlobalVariableGet("Yoogi_DynTP_Curr_" + sym + "_" + id_str);
-      G_TradeProfile[idx].tp_price            = GlobalVariableGet("Yoogi_DynTP_Price_" + sym + "_" + id_str);
-      G_TradeProfile[idx].runner_active       = (GlobalVariableGet("Yoogi_Runner_Active_" + sym + "_" + id_str) > 0.5);
-      G_TradeProfile[idx].runner_trail_price  = GlobalVariableGet("Yoogi_Runner_Trail_" + sym + "_" + id_str);
-      G_TradeProfile[idx].runner_tp2_price    = GlobalVariableGet("Yoogi_Runner_TP2_" + sym + "_" + id_str);
-      G_TradeProfile[idx].runner_tp2_pips     = GlobalVariableGet("Yoogi_Runner_TP2Pips_" + sym + "_" + id_str);
-      G_TradeProfile[idx].runner_stage        = (int)GlobalVariableGet("Yoogi_Runner_Stage_" + sym + "_" + id_str);
-      G_TradeProfile[idx].compression_active  = (GlobalVariableGet("Yoogi_DynTP_Compress_" + sym + "_" + id_str) > 0.5);
-      G_TradeProfile[idx].last_compression_tp = GlobalVariableGet("Yoogi_DynTP_LastComp_" + sym + "_" + id_str);
-      G_TradeProfile[idx].be_active           = (GlobalVariableGet("Yoogi_BE_Active_" + sym + "_" + id_str) > 0.5);
-      G_TradeProfile[idx].be_stop_price       = GlobalVariableGet("Yoogi_BE_Stop_" + sym + "_" + id_str);
-      G_TradeProfile[idx].be_stage            = (int)GlobalVariableGet("Yoogi_BE_Stage_" + sym + "_" + id_str);
-      G_TradeProfile[idx].ft_partial_closed   = (GlobalVariableGet("Yoogi_FT_PartClosed_" + sym + "_" + id_str) > 0.5);
-      G_TradeProfile[idx].ft_partial_profit   = GlobalVariableGet("Yoogi_FT_PartProfit_" + sym + "_" + id_str);
+      G_TradeProfile[idx].strategy_type       = (int)YoogiStateGet("Yoogi_DynTP_Strat_" + sym + "_" + id_str);
+      G_TradeProfile[idx].direction           = (int)YoogiStateGet("Yoogi_DynTP_Dir_" + sym + "_" + id_str);
+      G_TradeProfile[idx].entry_price         = YoogiStateGet("Yoogi_DynTP_Entry_" + sym + "_" + id_str);
+      G_TradeProfile[idx].initial_atr         = YoogiStateGet("Yoogi_DynTP_ATR_" + sym + "_" + id_str);
+      G_TradeProfile[idx].initial_dynamic_tp  = YoogiStateGet("Yoogi_DynTP_Init_" + sym + "_" + id_str);
+      G_TradeProfile[idx].current_dynamic_tp  = YoogiStateGet("Yoogi_DynTP_Curr_" + sym + "_" + id_str);
+      G_TradeProfile[idx].tp_price            = YoogiStateGet("Yoogi_DynTP_Price_" + sym + "_" + id_str);
+      G_TradeProfile[idx].runner_active       = (YoogiStateGet("Yoogi_Runner_Active_" + sym + "_" + id_str) > 0.5);
+      G_TradeProfile[idx].runner_trail_price  = YoogiStateGet("Yoogi_Runner_Trail_" + sym + "_" + id_str);
+      G_TradeProfile[idx].runner_tp2_price    = YoogiStateGet("Yoogi_Runner_TP2_" + sym + "_" + id_str);
+      G_TradeProfile[idx].runner_tp2_pips     = YoogiStateGet("Yoogi_Runner_TP2Pips_" + sym + "_" + id_str);
+      G_TradeProfile[idx].runner_stage        = (int)YoogiStateGet("Yoogi_Runner_Stage_" + sym + "_" + id_str);
+      G_TradeProfile[idx].compression_active  = (YoogiStateGet("Yoogi_DynTP_Compress_" + sym + "_" + id_str) > 0.5);
+      G_TradeProfile[idx].last_compression_tp = YoogiStateGet("Yoogi_DynTP_LastComp_" + sym + "_" + id_str);
+      G_TradeProfile[idx].be_active           = (YoogiStateGet("Yoogi_BE_Active_" + sym + "_" + id_str) > 0.5);
+      G_TradeProfile[idx].be_stop_price       = YoogiStateGet("Yoogi_BE_Stop_" + sym + "_" + id_str);
+      G_TradeProfile[idx].be_stage            = (int)YoogiStateGet("Yoogi_BE_Stage_" + sym + "_" + id_str);
+      G_TradeProfile[idx].ft_partial_closed   = (YoogiStateGet("Yoogi_FT_PartClosed_" + sym + "_" + id_str) > 0.5);
+      G_TradeProfile[idx].ft_partial_profit   = YoogiStateGet("Yoogi_FT_PartProfit_" + sym + "_" + id_str);
       G_TradeProfile[idx].last_update_time    = TimeCurrent();
       G_TradeProfile[idx].is_valid            = true;
 
@@ -1606,32 +1599,32 @@ void ClearTradeProfilePersistence(int idx, ulong chain_id)
    string sym = G_Pairs[idx].symbol;
    string id_str = IntegerToString(chain_id);
 
-   GlobalVariableDel("Yoogi_DynTP_Valid_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_DynTP_Strat_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_DynTP_Dir_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_DynTP_Entry_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_DynTP_ATR_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_DynTP_Init_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_DynTP_Curr_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_DynTP_Price_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_Runner_Active_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_Runner_Trail_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_Runner_TP2_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_Runner_TP2Pips_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_Runner_Stage_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_DynTP_Compress_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_DynTP_LastComp_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_BE_Active_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_BE_Stop_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_BE_Stage_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_FT_PartClosed_" + sym + "_" + id_str);
-   GlobalVariableDel("Yoogi_FT_PartProfit_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_DynTP_Valid_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_DynTP_Strat_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_DynTP_Dir_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_DynTP_Entry_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_DynTP_ATR_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_DynTP_Init_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_DynTP_Curr_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_DynTP_Price_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_Runner_Active_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_Runner_Trail_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_Runner_TP2_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_Runner_TP2Pips_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_Runner_Stage_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_DynTP_Compress_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_DynTP_LastComp_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_BE_Active_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_BE_Stop_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_BE_Stage_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_FT_PartClosed_" + sym + "_" + id_str);
+   YoogiStateDel("Yoogi_FT_PartProfit_" + sym + "_" + id_str);
 }
 
 // ==================================================================
 // BREAK-EVEN & TRAILING LOCK ENGINE (DYNAMIC 2-STAGE)
 // ==================================================================
-void UpdateBreakEvenState(int idx)
+void UpdateBreakEvenState(int idx, double current_price)
 {
    if(!InpEnableBreakEven) return;
    if(!G_TradeProfile[idx].is_valid) return;
@@ -1641,10 +1634,6 @@ void UpdateBreakEvenState(int idx)
    int dir = G_TradeProfile[idx].direction;
    double avg_entry = G_TradeProfile[idx].entry_price;
    if(avg_entry <= 0.0) return;
-
-   double current_price = (dir == 1) ? SymbolInfoDouble(sym, SYMBOL_BID)
-                                     : SymbolInfoDouble(sym, SYMBOL_ASK);
-   if(current_price <= 0.0) return;
 
    // Profit in pips currently achieved
    double pips_run = 0.0;
@@ -1747,6 +1736,7 @@ void UpdateBreakEvenState(int idx)
 bool IsBreakEvenStopped(int idx, double current_price, int direction)
 {
    if(!InpEnableBreakEven) return false;
+   if(G_TradeProfile[idx].runner_active) return false; // Bao gồm profile Runner nạp lại từ bản cũ.
    if(!G_TradeProfile[idx].be_active) return false;
    if(G_TradeProfile[idx].be_stop_price <= 0.0) return false;
 
@@ -1761,7 +1751,7 @@ bool IsBreakEvenStopped(int idx, double current_price, int direction)
 // ==================================================================
 // UPDATE DYNAMIC EXIT — Called each tick when trade is open
 // ==================================================================
-void UpdateDynamicExit(int idx)
+void UpdateDynamicExit(int idx, double current_price)
 {
    if(!InpEnableDynamicTP) return;
    if(!G_TradeProfile[idx].is_valid) return;
@@ -1778,17 +1768,17 @@ void UpdateDynamicExit(int idx)
    }
 
    // --- Break-Even & Trailing Lock Update ---
-   UpdateBreakEvenState(idx);
+   UpdateBreakEvenState(idx, current_price);
 
    // --- Runner Mode (FT only) ---
    if(G_TradeProfile[idx].runner_active)
    {
-      UpdateRunnerTrail(idx);
+      UpdateRunnerTrail(idx, current_price);
       return; // When runner is active, don't compress
    }
 
    // --- TP Compression (only when runner is not active) ---
-   TryTPCompression(idx);
+   TryTPCompression(idx, current_price);
 }
 
 // ==================================================================

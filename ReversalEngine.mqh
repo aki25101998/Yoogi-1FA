@@ -1411,8 +1411,8 @@ int CheckCounterTrendSignal(int idx)
       {
          G_Pairs[idx].rev_status = "TRIGGER";
          LogReversalDecision(idx, dir, "ENTRY_READY", "All Gates Passed", score);
-         CTDiag_RecordFinalEntry(idx, dir);
-         CTDiag_LogFunnel(idx, dir, "FINAL_ENTRY", "TRIGGER", StringFormat("SCORE=%.0f", score));
+         CTDiag_RecordSignalReady(idx, dir);
+         CTDiag_LogFunnel(idx, dir, "SIGNAL_READY", "TRIGGER", StringFormat("SCORE=%.0f", score));
          
          int result = dir;
          ResetReversalSetup(idx, "Entry Triggered - Reset");

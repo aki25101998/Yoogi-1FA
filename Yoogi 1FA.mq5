@@ -49,6 +49,7 @@ int OnInit()
 
    // --- 2. KIỂM TRA BẢN QUYỀN ---
    if(!CheckLicense()) { return(INIT_FAILED); }
+   if(!InitYoogiState()) return(INIT_FAILED);
 
    // --- 3. KHỞI TẠO LOGIC ĐA CẶP ---
    InitGlobals();    // Khởi tạo 6 cặp tiền và Risk % cứng
@@ -107,6 +108,8 @@ int OnInit()
    // --- REJECTION FUNNELS INITIALIZATION ---
    TFDiag_Init();
    CTDiag_Init();
+   ArrayInitialize(G_MasterRequestAttempts, 0);
+   ArrayInitialize(G_MasterFilledOrders, 0);
 
    return(INIT_SUCCEEDED);
 }
@@ -122,6 +125,7 @@ void OnDeinit(const int reason)
    // In Báo cáo Rejection Funnels (FT & CT)
    TFDiag_PrintFunnelSummary();
    CTDiag_PrintFunnelSummary();
+   PrintMasterOrderSummary();
    Comment("");
 
    DeleteDisplay();

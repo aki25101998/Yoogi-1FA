@@ -15,6 +15,7 @@
 input group "=== TÙY CHỈNH CHUNG ==="
 input double InpSetBalance = 0.0; // Balance tham chiếu để tính lot (0 = dùng ACCOUNT_BALANCE thực tế)
 input double InpRiskPercent = 0.5; // % Balance dùng để tính Lot (ví dụ: 0.5 = 0.5%)
+input long InpLegacyStateAccount = 0; // Chuyển Recovery cũ: login của tài khoản sở hữu, 0 = tự kiểm tra, -1 = chỉ dùng trạng thái riêng
 
 input group "=== ENTRY REQUIRED SCORE (COUNTER-TREND) ==="
 input double InpEURUSD_CT_Score = 100.0;  // [EURUSD] Counter-Trend Required Score

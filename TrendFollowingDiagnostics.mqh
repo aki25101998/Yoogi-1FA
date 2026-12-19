@@ -22,7 +22,7 @@ enum ENUM_TF_FUNNEL_STEP
    TF_FUNNEL_SCORE_PASS,
    TF_FUNNEL_PHASE2_PASS,
    TF_FUNNEL_PHASE3_PASS,
-   TF_FUNNEL_FINAL_ENTRY,
+   TF_FUNNEL_SIGNAL_READY,
    TF_FUNNEL_STEPS_TOTAL
 };
 
@@ -79,7 +79,7 @@ struct TFFunnelCounters
    int funnel_score_pass;
    int funnel_p2_pass;
    int funnel_p3_pass;
-   int funnel_final_entry;
+   int funnel_signal_ready;
 
    // 2. H1 Statistics
    int h1_evaluated;
@@ -205,8 +205,8 @@ struct TFFunnelCounters
    int p3_rej_adverse_retrace;
    int p3_rej_no_post_mss;
    
-   // Final Entry Counter
-   int final_entry;
+   // Signal Ready Counter
+   int signal_ready;
    
    // Phase 3 Metric Distributions
    TFMetricDist dist_atr_ratio;
@@ -228,7 +228,7 @@ struct TFFunnelCounters
       funnel_score_pass = 0;
       funnel_p2_pass = 0;
       funnel_p3_pass = 0;
-      funnel_final_entry = 0;
+      funnel_signal_ready = 0;
 
       h1_evaluated = 0; h1_valid = 0; h1_reject = 0; h1_strong = 0; h1_base = 0;
       h4_trend_reject = 0;
@@ -272,7 +272,7 @@ struct TFFunnelCounters
       p3_rej_volatility = 0; p3_rej_entry_candle = 0; p3_rej_spread = 0;
       p3_rej_disp_ext = 0; p3_rej_adverse_retrace = 0; p3_rej_no_post_mss = 0;
       
-      final_entry = 0;
+      signal_ready = 0;
       
       dist_atr_ratio.Init();
       dist_body_ratio.Init();
@@ -294,7 +294,7 @@ struct TFFunnelCounters
       funnel_score_pass += other.funnel_score_pass;
       funnel_p2_pass += other.funnel_p2_pass;
       funnel_p3_pass += other.funnel_p3_pass;
-      funnel_final_entry += other.funnel_final_entry;
+      funnel_signal_ready += other.funnel_signal_ready;
 
       h1_evaluated += other.h1_evaluated;
       h1_valid += other.h1_valid;
@@ -409,7 +409,7 @@ struct TFFunnelCounters
       p3_rej_adverse_retrace += other.p3_rej_adverse_retrace;
       p3_rej_no_post_mss += other.p3_rej_no_post_mss;
       
-      final_entry += other.final_entry;
+      signal_ready += other.signal_ready;
       
       if(other.dist_atr_ratio.count > 0)
       {
@@ -600,7 +600,7 @@ void TFDiag_RecordFunnelStep(int idx, int dir, ENUM_TF_FUNNEL_STEP step)
       case TF_FUNNEL_SCORE_PASS:        TF_INC(idx, d, funnel_score_pass); break;
       case TF_FUNNEL_PHASE2_PASS:       TF_INC(idx, d, funnel_p2_pass); break;
       case TF_FUNNEL_PHASE3_PASS:       TF_INC(idx, d, funnel_p3_pass); break;
-      case TF_FUNNEL_FINAL_ENTRY:       TF_INC(idx, d, funnel_final_entry); break;
+      case TF_FUNNEL_SIGNAL_READY:       TF_INC(idx, d, funnel_signal_ready); break;
    }
 }
 
@@ -1086,13 +1086,13 @@ void TFDiag_RecordPhase3(int idx, int dir, bool pass, string first_reject,
 }
 
 // ------------------------------------------------------------------
-// 12. Final Entry Recording
+// 12. Signal Ready Recording
 // ------------------------------------------------------------------
-void TFDiag_RecordFinalEntry(int idx, int dir)
+void TFDiag_RecordSignalReady(int idx, int dir)
 {
    if(idx < 0 || idx >= TOTAL_PAIRS) return;
    int d = TFDiag_DirToIdx(dir);
-   TF_INC(idx, d, final_entry);
+   TF_INC(idx, d, signal_ready);
 }
 
 // ------------------------------------------------------------------
@@ -1117,7 +1117,7 @@ void PrintFunnelBlock(string title, const TFFunnelCounters &c)
    PrintFormat("%-19s: %d", "Score Pass (Pair Targets)", c.funnel_score_pass);
    PrintFormat("Phase2 pass        : %d", c.funnel_p2_pass);
    PrintFormat("Phase3 pass        : %d", c.funnel_p3_pass);
-   PrintFormat("FINAL ENTRY        : %d", c.funnel_final_entry);
+   PrintFormat("SIGNAL READY        : %d", c.funnel_signal_ready);
    if(c.mss_bars_disp_to_mss.count > 0)
    {
       PrintFormat("MSS Timing Dist    : 1-3b=%d | 4-6b=%d | 7-9b=%d | 10-12b=%d | 13-15b=%d | >15b=%d (Avg=%.1f, Max=%.0f)",
@@ -1335,7 +1335,7 @@ void TFDiag_PrintFunnelSummary()
 // ------------------------------------------------------------------
 string TFDiag_GetChartDisplaySummary()
 {
-   int tot_h1 = 0, tot_m15 = 0, tot_m5 = 0, tot_mom = 0, tot_p2 = 0, tot_p3 = 0, tot_entry = 0;
+   int tot_h1 = 0, tot_m15 = 0, tot_m5 = 0, tot_mom = 0, tot_p2 = 0, tot_p3 = 0, tot_signal = 0;
    
    for(int i = 0; i < TOTAL_PAIRS; i++)
    {
@@ -1345,11 +1345,11 @@ string TFDiag_GetChartDisplaySummary()
       tot_mom   += g_tf_diag[i].stats[TF_DIR_TOT].funnel_mom_pass;
       tot_p2    += g_tf_diag[i].stats[TF_DIR_TOT].funnel_p2_pass;
       tot_p3    += g_tf_diag[i].stats[TF_DIR_TOT].funnel_p3_pass;
-      tot_entry += g_tf_diag[i].stats[TF_DIR_TOT].funnel_final_entry;
+      tot_signal += g_tf_diag[i].stats[TF_DIR_TOT].funnel_signal_ready;
    }
    
-   return StringFormat("FT Funnel | H1: %d | M15: %d | M5: %d | MOM: %d | P2: %d | P3: %d | ENTRY: %d",
-                       tot_h1, tot_m15, tot_m5, tot_mom, tot_p2, tot_p3, tot_entry);
+   return StringFormat("FT Funnel | H1: %d | M15: %d | M5: %d | MOM: %d | P2: %d | P3: %d | SIGNAL: %d",
+                       tot_h1, tot_m15, tot_m5, tot_mom, tot_p2, tot_p3, tot_signal);
 }
 
 #endif // __TREND_FOLLOWING_DIAGNOSTICS_MQH__

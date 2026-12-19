@@ -22,7 +22,7 @@ enum ENUM_CT_FUNNEL_STEP
    CT_FUNNEL_COHERENCE_PASS,
    CT_FUNNEL_DISTANCE_PASS,
    CT_FUNNEL_DXY_PASS,
-   CT_FUNNEL_FINAL_ENTRY,
+   CT_FUNNEL_SIGNAL_READY,
    CT_FUNNEL_STEPS_TOTAL
 };
 
@@ -61,7 +61,7 @@ struct CTFunnelCounters
    int dxy_conflict;
    int dxy_waiting;
    
-   int final_entry;
+   int signal_ready;
    
    int setups_started;
    int setups_invalidated;
@@ -92,7 +92,7 @@ struct CTFunnelCounters
       dxy_pass = 0;
       dxy_conflict = 0;
       dxy_waiting = 0;
-      final_entry = 0;
+      signal_ready = 0;
       setups_started = 0;
       setups_invalidated = 0;
       setups_timeout = 0;
@@ -206,10 +206,10 @@ void CTDiag_RecordDXY(int idx, int status)
    else G_CT_Counters[idx].dxy_waiting++;
 }
 
-void CTDiag_RecordFinalEntry(int idx, int dir)
+void CTDiag_RecordSignalReady(int idx, int dir)
 {
    if(idx < 0 || idx >= TOTAL_PAIRS) return;
-   G_CT_Counters[idx].final_entry++;
+   G_CT_Counters[idx].signal_ready++;
 }
 
 void CTDiag_RecordReset(int idx, string reason)
@@ -237,7 +237,7 @@ void PrintCTFunnelBlock(string title, const CTFunnelCounters &c)
    PrintFormat("Coherence pass     : %d", c.coherence_pass);
    PrintFormat("Distance pass      : %d", c.entry_dist_pass);
    PrintFormat("DXY pass           : %d (Conflict=%d, Waiting=%d)", c.dxy_pass, c.dxy_conflict, c.dxy_waiting);
-   PrintFormat("FINAL ENTRY        : %d", c.final_entry);
+   PrintFormat("SIGNAL READY        : %d", c.signal_ready);
    Print("");
    Print("REJECTIONS / RESETS:");
    PrintFormat("HTF Zone Reject    : %d", c.htf_zone_reject);
@@ -282,7 +282,7 @@ void CTDiag_PrintFunnelSummary()
       total.dxy_pass             += G_CT_Counters[i].dxy_pass;
       total.dxy_conflict         += G_CT_Counters[i].dxy_conflict;
       total.dxy_waiting          += G_CT_Counters[i].dxy_waiting;
-      total.final_entry          += G_CT_Counters[i].final_entry;
+      total.signal_ready          += G_CT_Counters[i].signal_ready;
       total.setups_started       += G_CT_Counters[i].setups_started;
       total.setups_invalidated   += G_CT_Counters[i].setups_invalidated;
       total.setups_timeout       += G_CT_Counters[i].setups_timeout;
@@ -294,7 +294,7 @@ void CTDiag_PrintFunnelSummary()
    for(int i = 0; i < TOTAL_PAIRS; i++)
    {
       string sym = G_Pairs[i].symbol;
-      PrintFormat("\n[%s] Valid=%d | Exh=%d | Swp=%d | Disp=%d | MSS=%d | ScorePass=%d | FinalEntry=%d",
+      PrintFormat("\n[%s] Valid=%d | Exh=%d | Swp=%d | Disp=%d | MSS=%d | ScorePass=%d | SignalReady=%d",
                   sym,
                   G_CT_Counters[i].htf_zone_valid,
                   G_CT_Counters[i].exhaustion_found,
@@ -302,7 +302,7 @@ void CTDiag_PrintFunnelSummary()
                   G_CT_Counters[i].displacement_found,
                   G_CT_Counters[i].mss_found,
                   G_CT_Counters[i].score_pass,
-                  G_CT_Counters[i].final_entry);
+                  G_CT_Counters[i].signal_ready);
    }
 
    Print("==================================================\n");

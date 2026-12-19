@@ -6,6 +6,7 @@
 //+------------------------------------------------------------------+
 #property strict
 #include <Trade/Trade.mqh>
+#include "StatePersistence.mqh"
 
 // ==================================================================
 // HẰNG SỐ & CẤU HÌNH GIỚI HẠN
@@ -772,50 +773,50 @@ void InitGlobals()
       // Load Persistent State (Debt and Recovery Level) to survive restarts
       // --- Load Legacy per-strategy state (for backward compatibility / migration) ---
       // --- CT ---
-      if(GlobalVariableCheck("Yoogi_CT_Debt_" + G_Pairs[i].symbol)) 
-         G_Pairs[i].ct_realized_bleed_loss = GlobalVariableGet("Yoogi_CT_Debt_" + G_Pairs[i].symbol);
+      if(YoogiStateCheck("Yoogi_CT_Debt_" + G_Pairs[i].symbol))
+         G_Pairs[i].ct_realized_bleed_loss = YoogiStateGet("Yoogi_CT_Debt_" + G_Pairs[i].symbol);
       else 
          G_Pairs[i].ct_realized_bleed_loss = 0.0;
 
-      if(GlobalVariableCheck("Yoogi_CT_RecLvl_" + G_Pairs[i].symbol)) 
-         G_Pairs[i].ct_recovery_level = (int)GlobalVariableGet("Yoogi_CT_RecLvl_" + G_Pairs[i].symbol);
+      if(YoogiStateCheck("Yoogi_CT_RecLvl_" + G_Pairs[i].symbol))
+         G_Pairs[i].ct_recovery_level = (int)YoogiStateGet("Yoogi_CT_RecLvl_" + G_Pairs[i].symbol);
       else 
          G_Pairs[i].ct_recovery_level = 0;
          
-      if(GlobalVariableCheck("Yoogi_CT_DCASeq_" + G_Pairs[i].symbol)) 
-         G_Pairs[i].ct_dca_sequence = (int)GlobalVariableGet("Yoogi_CT_DCASeq_" + G_Pairs[i].symbol);
+      if(YoogiStateCheck("Yoogi_CT_DCASeq_" + G_Pairs[i].symbol))
+         G_Pairs[i].ct_dca_sequence = (int)YoogiStateGet("Yoogi_CT_DCASeq_" + G_Pairs[i].symbol);
       else 
          G_Pairs[i].ct_dca_sequence = 0;
          
       // --- FT ---
-      if(GlobalVariableCheck("Yoogi_FT_Debt_" + G_Pairs[i].symbol)) 
-         G_Pairs[i].ft_realized_bleed_loss = GlobalVariableGet("Yoogi_FT_Debt_" + G_Pairs[i].symbol);
+      if(YoogiStateCheck("Yoogi_FT_Debt_" + G_Pairs[i].symbol))
+         G_Pairs[i].ft_realized_bleed_loss = YoogiStateGet("Yoogi_FT_Debt_" + G_Pairs[i].symbol);
       else 
          G_Pairs[i].ft_realized_bleed_loss = 0.0;
 
-      if(GlobalVariableCheck("Yoogi_FT_RecLvl_" + G_Pairs[i].symbol)) 
-         G_Pairs[i].ft_recovery_level = (int)GlobalVariableGet("Yoogi_FT_RecLvl_" + G_Pairs[i].symbol);
+      if(YoogiStateCheck("Yoogi_FT_RecLvl_" + G_Pairs[i].symbol))
+         G_Pairs[i].ft_recovery_level = (int)YoogiStateGet("Yoogi_FT_RecLvl_" + G_Pairs[i].symbol);
       else 
          G_Pairs[i].ft_recovery_level = 0;
          
-      if(GlobalVariableCheck("Yoogi_FT_DCASeq_" + G_Pairs[i].symbol)) 
-         G_Pairs[i].ft_dca_sequence = (int)GlobalVariableGet("Yoogi_FT_DCASeq_" + G_Pairs[i].symbol);
+      if(YoogiStateCheck("Yoogi_FT_DCASeq_" + G_Pairs[i].symbol))
+         G_Pairs[i].ft_dca_sequence = (int)YoogiStateGet("Yoogi_FT_DCASeq_" + G_Pairs[i].symbol);
       else 
          G_Pairs[i].ft_dca_sequence = 0;
          
       // --- DUAL ---
-      if(GlobalVariableCheck("Yoogi_DUAL_Debt_" + G_Pairs[i].symbol)) 
-         G_Pairs[i].dual_realized_bleed_loss = GlobalVariableGet("Yoogi_DUAL_Debt_" + G_Pairs[i].symbol);
+      if(YoogiStateCheck("Yoogi_DUAL_Debt_" + G_Pairs[i].symbol))
+         G_Pairs[i].dual_realized_bleed_loss = YoogiStateGet("Yoogi_DUAL_Debt_" + G_Pairs[i].symbol);
       else 
          G_Pairs[i].dual_realized_bleed_loss = 0.0;
 
-      if(GlobalVariableCheck("Yoogi_DUAL_RecLvl_" + G_Pairs[i].symbol)) 
-         G_Pairs[i].dual_recovery_level = (int)GlobalVariableGet("Yoogi_DUAL_RecLvl_" + G_Pairs[i].symbol);
+      if(YoogiStateCheck("Yoogi_DUAL_RecLvl_" + G_Pairs[i].symbol))
+         G_Pairs[i].dual_recovery_level = (int)YoogiStateGet("Yoogi_DUAL_RecLvl_" + G_Pairs[i].symbol);
       else 
          G_Pairs[i].dual_recovery_level = 0;
 
-      if(GlobalVariableCheck("Yoogi_DUAL_DCASeq_" + G_Pairs[i].symbol)) 
-         G_Pairs[i].dual_dca_sequence = (int)GlobalVariableGet("Yoogi_DUAL_DCASeq_" + G_Pairs[i].symbol);
+      if(YoogiStateCheck("Yoogi_DUAL_DCASeq_" + G_Pairs[i].symbol))
+         G_Pairs[i].dual_dca_sequence = (int)YoogiStateGet("Yoogi_DUAL_DCASeq_" + G_Pairs[i].symbol);
       else 
          G_Pairs[i].dual_dca_sequence = 0;
 
@@ -825,22 +826,22 @@ void InitGlobals()
       string sys_reclvl_gv = "Yoogi_SystemRecLvl_" + G_Pairs[i].symbol;
       string sys_dcaseq_gv = "Yoogi_SystemDCASeq_" + G_Pairs[i].symbol;
       
-      bool has_debt   = GlobalVariableCheck(sys_debt_gv);
-      bool has_reclvl = GlobalVariableCheck(sys_reclvl_gv);
-      bool has_dcaseq = GlobalVariableCheck(sys_dcaseq_gv);
+      bool has_debt   = YoogiStateCheck(sys_debt_gv);
+      bool has_reclvl = YoogiStateCheck(sys_reclvl_gv);
+      bool has_dcaseq = YoogiStateCheck(sys_dcaseq_gv);
       
       if(has_debt && has_reclvl && has_dcaseq)
       {
          // System state is complete - load directly
-         G_Pairs[i].system_debt = GlobalVariableGet(sys_debt_gv);
-         G_Pairs[i].system_recovery_level = (int)GlobalVariableGet(sys_reclvl_gv);
-         G_Pairs[i].system_dca_sequence = (int)GlobalVariableGet(sys_dcaseq_gv);
+         G_Pairs[i].system_debt = YoogiStateGet(sys_debt_gv);
+         G_Pairs[i].system_recovery_level = (int)YoogiStateGet(sys_reclvl_gv);
+         G_Pairs[i].system_dca_sequence = (int)YoogiStateGet(sys_dcaseq_gv);
          G_Pairs[i].system_recovery_active = (G_Pairs[i].system_debt > 0.001);
          
          // Load partial recovery flag
          string sys_partial_gv = "Yoogi_SystemPartialRec_" + G_Pairs[i].symbol;
-         if(GlobalVariableCheck(sys_partial_gv))
-            G_Pairs[i].system_debt_partially_recovered = ((int)GlobalVariableGet(sys_partial_gv) == 1);
+         if(YoogiStateCheck(sys_partial_gv))
+            G_Pairs[i].system_debt_partially_recovered = ((int)YoogiStateGet(sys_partial_gv) == 1);
          else
             G_Pairs[i].system_debt_partially_recovered = false;
          
@@ -864,22 +865,22 @@ void InitGlobals()
                               MathMax(G_Pairs[i].ft_recovery_level,
                                       G_Pairs[i].dual_recovery_level));
          
-         if(has_debt) G_Pairs[i].system_debt = GlobalVariableGet(sys_debt_gv);
+         if(has_debt) G_Pairs[i].system_debt = YoogiStateGet(sys_debt_gv);
          else         G_Pairs[i].system_debt = total_legacy_debt;
          
-         if(has_reclvl) G_Pairs[i].system_recovery_level = (int)GlobalVariableGet(sys_reclvl_gv);
+         if(has_reclvl) G_Pairs[i].system_recovery_level = (int)YoogiStateGet(sys_reclvl_gv);
          else           G_Pairs[i].system_recovery_level = max_legacy_lvl;
          
-         if(has_dcaseq) G_Pairs[i].system_dca_sequence = (int)GlobalVariableGet(sys_dcaseq_gv);
+         if(has_dcaseq) G_Pairs[i].system_dca_sequence = (int)YoogiStateGet(sys_dcaseq_gv);
          else           G_Pairs[i].system_dca_sequence = max_legacy_seq;
          
          G_Pairs[i].system_recovery_active = (G_Pairs[i].system_debt > 0.001);
          G_Pairs[i].system_debt_partially_recovered = false; // Migration: assume first recovery
          
          // Persist the migrated/reconciled system state
-         GlobalVariableSet(sys_debt_gv, G_Pairs[i].system_debt);
-         GlobalVariableSet(sys_reclvl_gv, (double)G_Pairs[i].system_recovery_level);
-         GlobalVariableSet(sys_dcaseq_gv, (double)G_Pairs[i].system_dca_sequence);
+         YoogiStateSet(sys_debt_gv, G_Pairs[i].system_debt);
+         YoogiStateSet(sys_reclvl_gv, (double)G_Pairs[i].system_recovery_level);
+         YoogiStateSet(sys_dcaseq_gv, (double)G_Pairs[i].system_dca_sequence);
          
          if(!has_debt && !has_reclvl && !has_dcaseq)
          {
@@ -896,7 +897,7 @@ void InitGlobals()
          else
          {
             PrintFormat("[STATE-RECONCILE]\nSYMBOL=%s\nSYSTEM_DEBT_EXISTING=%.2f\nLEGACY_DEBT=%.2f\nSYSTEM_DEBT_FINAL=%.2f\nSYSTEM_DCA_FINAL=%d\nACTION=RECONCILED",
-                        G_Pairs[i].symbol, has_debt ? GlobalVariableGet(sys_debt_gv) : 0.0, total_legacy_debt, G_Pairs[i].system_debt, G_Pairs[i].system_dca_sequence);
+                        G_Pairs[i].symbol, has_debt ? YoogiStateGet(sys_debt_gv) : 0.0, total_legacy_debt, G_Pairs[i].system_debt, G_Pairs[i].system_dca_sequence);
          }
       }
 
@@ -905,8 +906,8 @@ void InitGlobals()
       G_Pairs[i].chain_start_dca_seq = 0;
       G_Pairs[i].chain_end_dca_seq = 0;
       G_Pairs[i].chain_step_pips = 0;
-      if(GlobalVariableCheck("Yoogi_ActiveChainID_" + G_Pairs[i].symbol))
-         G_Pairs[i].active_chain_id = (ulong)GlobalVariableGet("Yoogi_ActiveChainID_" + G_Pairs[i].symbol);
+      if(YoogiStateCheck("Yoogi_ActiveChainID_" + G_Pairs[i].symbol))
+         G_Pairs[i].active_chain_id = (ulong)YoogiStateGet("Yoogi_ActiveChainID_" + G_Pairs[i].symbol);
       else
          G_Pairs[i].active_chain_id = 0;
 
@@ -1218,7 +1219,7 @@ void SetSystemDebt(int idx, double debt)
    if(debt < 0.00001) debt = 0.0;
    G_Pairs[idx].system_debt = debt;
    G_Pairs[idx].system_recovery_active = (debt > 0.001);
-   GlobalVariableSet("Yoogi_SystemDebt_" + G_Pairs[idx].symbol, debt);
+   YoogiStateSet("Yoogi_SystemDebt_" + G_Pairs[idx].symbol, debt);
 }
 
 int GetSystemDCASeq(int idx)
@@ -1230,7 +1231,7 @@ void SetSystemDCASeq(int idx, int seq)
 {
    if(seq < 0) seq = 0;
    G_Pairs[idx].system_dca_sequence = seq;
-   GlobalVariableSet("Yoogi_SystemDCASeq_" + G_Pairs[idx].symbol, (double)seq);
+   YoogiStateSet("Yoogi_SystemDCASeq_" + G_Pairs[idx].symbol, (double)seq);
 }
 
 int GetSystemRecLvl(int idx)
@@ -1242,7 +1243,7 @@ void SetSystemRecLvl(int idx, int lvl)
 {
    if(lvl < 0) lvl = 0;
    G_Pairs[idx].system_recovery_level = lvl;
-   GlobalVariableSet("Yoogi_SystemRecLvl_" + G_Pairs[idx].symbol, (double)lvl);
+   YoogiStateSet("Yoogi_SystemRecLvl_" + G_Pairs[idx].symbol, (double)lvl);
 }
 
 bool IsSystemInRecovery(int idx)
@@ -1313,14 +1314,18 @@ ulong GetPositionMagic(ulong ticket)
    if(!SelectPosByTicket(ticket)) return 0;
    return (ulong)PositionGetInteger(POSITION_MAGIC);
 }
-bool IsTradable(string sym)
+bool ReadYoogiQuote(const string sym, MqlTick &tick)
+{
+   return SymbolInfoTick(sym, tick) && tick.time > 0
+          && MathIsValidNumber(tick.bid) && MathIsValidNumber(tick.ask)
+          && tick.bid > 0.0 && tick.ask >= tick.bid;
+}
+
+bool IsTradable(const string sym, MqlTick &tick)
 {
    long mode = 0;
    if (!SymbolInfoInteger(sym, SYMBOL_TRADE_MODE, mode)) return false;
-   bool trade_allowed = (mode != SYMBOL_TRADE_MODE_DISABLED);
-   double bid = SymbolInfoDouble(sym, SYMBOL_BID);
-   double ask = SymbolInfoDouble(sym, SYMBOL_ASK);
-   return (trade_allowed && bid > 0.0 && ask > 0.0);
+   return mode != SYMBOL_TRADE_MODE_DISABLED && ReadYoogiQuote(sym, tick);
 }
 
 // Với market order đồng bộ, chỉ cập nhật trạng thái khi server trả về deal đã khớp.
@@ -1346,15 +1351,15 @@ ulong GenerateUniqueChainID(int idx)
    
    ulong last_id = 0;
    string gv_last = "Yoogi_LastChainID_" + sym;
-   if(GlobalVariableCheck(gv_last))
-      last_id = (ulong)GlobalVariableGet(gv_last);
+   if(YoogiStateCheck(gv_last))
+      last_id = (ulong)YoogiStateGet(gv_last);
       
    if(base_id <= last_id)
    {
       base_id = last_id + 10ULL;
    }
    
-   GlobalVariableSet(gv_last, (double)base_id);
+   YoogiStateSet(gv_last, (double)base_id);
    return base_id;
 }
 
@@ -1393,9 +1398,9 @@ string DetectChainStrategy(int idx, ulong chain_id)
       // PRIORITY 1: Chain-specific persistent strategy
       // Yoogi_Strat_<symbol>_<chain_id> (1 = CT, 2 = FT, 3 = DUAL)
       string n_strat = "Yoogi_Strat_" + sym + "_" + IntegerToString(chain_id);
-      if(GlobalVariableCheck(n_strat))
+      if(YoogiStateCheck(n_strat))
       {
-         int sv = (int)GlobalVariableGet(n_strat);
+         int sv = (int)YoogiStateGet(n_strat);
          if(sv == 1) return "CT";
          if(sv == 2) return "FT";
          if(sv == 3) return "DUAL";
@@ -1404,9 +1409,9 @@ string DetectChainStrategy(int idx, ulong chain_id)
       // PRIORITY 2: Chain-specific Dynamic TP strategy
       // Yoogi_DynTP_Strat_<symbol>_<chain_id> (1 = CT, 2 = FT, 3 = DUAL)
       string n_dyn = "Yoogi_DynTP_Strat_" + sym + "_" + IntegerToString(chain_id);
-      if(GlobalVariableCheck(n_dyn))
+      if(YoogiStateCheck(n_dyn))
       {
-         int dsv = (int)GlobalVariableGet(n_dyn);
+         int dsv = (int)YoogiStateGet(n_dyn);
          if(dsv == 1) return "CT";
          if(dsv == 2) return "FT";
          if(dsv == 3) return "DUAL";

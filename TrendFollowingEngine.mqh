@@ -1153,9 +1153,11 @@ void EvaluateM5Trigger(int idx, int trend_dir)
    string sym = G_Pairs[idx].symbol;
    ENUM_TIMEFRAMES m5 = PERIOD_M5;
    
-   datetime m5_tm[];
-   if(CopyTime(sym, m5, 1, 1, m5_tm) < 1) return; // Use closed candle time
-   datetime current_time = m5_tm[0];
+   MqlRates closed_bar[1];
+   if(CopyRates(sym, m5, 1, 1, closed_bar) != 1) return;
+   if(closed_bar[0].time <= 0 || closed_bar[0].close <= 0.0 || closed_bar[0].low <= 0.0
+      || closed_bar[0].high < closed_bar[0].low) return;
+   datetime current_time = closed_bar[0].time;
    
    // --- GIAI ĐOẠN A: Event formation freshness ---
    // TF_MAX_EVENT_BARS controls Sweep -> Displacement (max 5 bars).
@@ -1238,9 +1240,7 @@ void EvaluateM5Trigger(int idx, int trend_dir)
       int sum_rej_range = 0;
       int sum_rej_nosweep = 0;
       
-      double close_arr[];
-      CopyClose(sym, m5, 1, 1, close_arr);
-      double current_close = (ArraySize(close_arr) > 0) ? close_arr[0] : 0.0;
+      double current_close = closed_bar[0].close;
       
       double atr = CalculateATR_Generic(sym, m5, InpReversal_ATR_Period, 1);
       
@@ -1478,13 +1478,9 @@ void EvaluateM5Trigger(int idx, int trend_dir)
       {
          if(DetectDisplacement(sym, m5, trend_dir))
          {
-            double close[]; CopyClose(sym, m5, 1, 1, close);
-            double high[], low[];
-            CopyHigh(sym, m5, 1, 1, high);
-            CopyLow(sym, m5, 1, 1, low);
             double atr = CalculateATR_Generic(sym, m5, InpReversal_ATR_Period, 1);
             
-            double candle_range = (ArraySize(high) > 0 && ArraySize(low) > 0) ? (high[0] - low[0]) : 0.0;
+            double candle_range = closed_bar[0].high - closed_bar[0].low;
             double range_atr = (atr > 0.0) ? (candle_range / atr) : 0.0;
             G_TF[idx].m5_displacement_range_atr = range_atr;
             
@@ -1502,7 +1498,7 @@ void EvaluateM5Trigger(int idx, int trend_dir)
             {
                G_TF[idx].m5_displacement = true;
                G_TF[idx].m5_displacement_time = current_time;
-               G_TF[idx].m5_displacement_price = close[0];
+               G_TF[idx].m5_displacement_price = closed_bar[0].close;
                G_TF[idx].m5_displacement_range = candle_range;
                if(range_atr >= TF_DISPLACEMENT_BONUS_ATR)
                   G_TF[idx].score_displacement = 15.0;
@@ -1546,10 +1542,9 @@ void EvaluateM5Trigger(int idx, int trend_dir)
          string mssReason = "";
          if(DetectTFStructureShift(idx, sym, m5, trend_dir, breakLvl, mssReason))
          {
-            double close[]; CopyClose(sym, m5, 1, 1, close);
             double atr = CalculateATR_Generic(sym, m5, InpReversal_ATR_Period, 1);
             
-            double break_dist = (trend_dir == 1) ? (close[0] - breakLvl) : (breakLvl - close[0]);
+            double break_dist = (trend_dir == 1) ? (closed_bar[0].close - breakLvl) : (breakLvl - closed_bar[0].close);
             double break_dist_atr = (atr > 0.0) ? (break_dist / atr) : 0.0;
             G_TF[idx].m5_mss_break_distance_atr = break_dist_atr;
             
@@ -1672,7 +1667,7 @@ void EvaluateM5Trigger(int idx, int trend_dir)
             SetTFState(idx, TF_STATE_M5_WAIT_SWEEP, "MOMENTUM_TIMEOUT");
             return;
          }
-         // Score was already sufficient or momentum confirmed, wait for Final Entry Gate
+         // Score was already sufficient or momentum confirmed, wait for Signal Ready Gate
          return;
       }
       
@@ -1746,10 +1741,10 @@ void EvaluateM5Trigger(int idx, int trend_dir)
       bool prot_intact = false;
       if(trend_dir == 1) {
          double prot = (G_TF[idx].m15_protected_low > 0.0) ? G_TF[idx].m15_protected_low : G_TF[idx].h1_protected_structure;
-         if(prot > 0.0 && iClose(sym, PERIOD_M5, 1) >= prot) prot_intact = true;
+          if(prot > 0.0 && closed_bar[0].close >= prot) prot_intact = true;
       } else {
          double prot = (G_TF[idx].m15_protected_high > 0.0) ? G_TF[idx].m15_protected_high : G_TF[idx].h1_protected_structure;
-         if(prot > 0.0 && iClose(sym, PERIOD_M5, 1) <= prot) prot_intact = true;
+          if(prot > 0.0 && closed_bar[0].close <= prot) prot_intact = true;
       }
       PrintFormat("PROTECTED_STRUCTURE=%s", prot_intact ? "PASS" : "FAIL");
       PrintFormat("MOMENTUM_SCORE=%.0f", G_TF[idx].score_momentum);
@@ -1864,6 +1859,12 @@ void EvaluateTFMomentumConfirmation(int idx, int trend_dir, bool &cci_confirmed,
    // 3. Evaluate Price Continuation (closed candle validation)
    double close1 = iClose(sym, PERIOD_M5, 1);
    double close2 = iClose(sym, PERIOD_M5, 2);
+   if(close1 <= 0.0 || close2 <= 0.0)
+   {
+      pc_confirmed = false;
+      G_TF[idx].m5_momentum_pc_time = 0;
+      return;
+   }
    
    bool protected_intact = false;
    if(trend_dir == 1) {
@@ -2197,6 +2198,11 @@ bool ValidateTFPhase2EntryQuality(int idx, int direction, string &rejectReason)
    
    // 3. M15 Protected Structure Intact (closed M5 candle must not invalidate protected level)
    double close1 = iClose(sym, PERIOD_M5, 1);
+   if(close1 <= 0.0)
+   {
+      rejectReason = "TF_P2_CANDLE_DATA_UNAVAILABLE";
+      return false;
+   }
    bool prot_ok = true;
    if(direction == 1)
    {
@@ -3453,9 +3459,9 @@ int CheckTrendFollowingSignal(int idx)
             PrintFormat("PHASE2=PASS");
             PrintFormat("PHASE3=PASS");
             
-            TFDiag_RecordFunnelStep(idx, dir, TF_FUNNEL_FINAL_ENTRY);
-            TFDiag_RecordFinalEntry(idx, dir);
-            TFDiag_LogFunnel(idx, dir, "FINAL_ENTRY", "TRIGGER", StringFormat("SCORE=%.0f", score));
+            TFDiag_RecordFunnelStep(idx, dir, TF_FUNNEL_SIGNAL_READY);
+            TFDiag_RecordSignalReady(idx, dir);
+            TFDiag_LogFunnel(idx, dir, "SIGNAL_READY", "TRIGGER", StringFormat("SCORE=%.0f", score));
             
             int result = dir;
             ResetTFSetup(idx, "Entry Triggered - Reset");
@@ -3502,7 +3508,8 @@ int CheckTrendFollowingSignal(int idx)
       }
       else
       {
-         if(StringFind(rejectReason, "DXY_") == 0 || rejectReason == "TF_P2_DXY_REJECT")
+         if(StringFind(rejectReason, "DXY_") == 0 || rejectReason == "TF_P2_DXY_REJECT"
+            || rejectReason == "TF_P2_CANDLE_DATA_UNAVAILABLE")
          {
             G_TF[idx].status = "WAIT: " + rejectReason;
             return 0;

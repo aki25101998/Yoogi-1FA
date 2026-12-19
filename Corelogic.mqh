@@ -45,7 +45,7 @@ bool GetLastPositionInfo_Multi(int idx, ulong chain_id, double &price, double &l
 }
 
 // Mở lệnh con (Dùng Symbol của cặp đang xét)
-bool OpenChildOrder_Multi(int idx, ENUM_POSITION_TYPE ptype, double lot, const string comment)
+bool OpenChildOrder_Multi(int idx, ENUM_POSITION_TYPE ptype, double lot, const string comment, const MqlTick &tick)
 {
    string sym = G_Pairs[idx].symbol;
 
@@ -57,13 +57,13 @@ bool OpenChildOrder_Multi(int idx, ENUM_POSITION_TYPE ptype, double lot, const s
 
    if(ptype == POSITION_TYPE_BUY)
    {
-      double price = SymbolInfoDouble(sym, SYMBOL_ASK);
+      double price = tick.ask;
       if(sl_pips > 0) sl = price - sl_pips * G_Pairs[idx].pip_value;
       res = trade.Buy(lot, sym, price, sl, 0, comment);
    }
    else if(ptype == POSITION_TYPE_SELL)
    {
-      double price = SymbolInfoDouble(sym, SYMBOL_BID);
+      double price = tick.bid;
       if(sl_pips > 0) sl = price + sl_pips * G_Pairs[idx].pip_value;
       res = trade.Sell(lot, sym, price, sl, 0, comment);
    }
@@ -77,22 +77,22 @@ void SavePersistentState(int idx)
 {
    string sym = G_Pairs[idx].symbol;
    // Save SYSTEM-LEVEL state (AUTHORITATIVE)
-   GlobalVariableSet("Yoogi_SystemDebt_" + sym, G_Pairs[idx].system_debt);
-   GlobalVariableSet("Yoogi_SystemRecLvl_" + sym, (double)G_Pairs[idx].system_recovery_level);
-   GlobalVariableSet("Yoogi_SystemDCASeq_" + sym, (double)G_Pairs[idx].system_dca_sequence);
-   GlobalVariableSet("Yoogi_SystemPartialRec_" + sym, G_Pairs[idx].system_debt_partially_recovered ? 1.0 : 0.0);
+   YoogiStateSet("Yoogi_SystemDebt_" + sym, G_Pairs[idx].system_debt);
+   YoogiStateSet("Yoogi_SystemRecLvl_" + sym, (double)G_Pairs[idx].system_recovery_level);
+   YoogiStateSet("Yoogi_SystemDCASeq_" + sym, (double)G_Pairs[idx].system_dca_sequence);
+   YoogiStateSet("Yoogi_SystemPartialRec_" + sym, G_Pairs[idx].system_debt_partially_recovered ? 1.0 : 0.0);
    
    // Save legacy per-strategy state (backward compatibility only)
-   GlobalVariableSet("Yoogi_CT_Debt_" + sym, G_Pairs[idx].ct_realized_bleed_loss);
-   GlobalVariableSet("Yoogi_CT_RecLvl_" + sym, (double)G_Pairs[idx].ct_recovery_level);
-   GlobalVariableSet("Yoogi_FT_Debt_" + sym, G_Pairs[idx].ft_realized_bleed_loss);
-   GlobalVariableSet("Yoogi_FT_RecLvl_" + sym, (double)G_Pairs[idx].ft_recovery_level);
-   GlobalVariableSet("Yoogi_DUAL_Debt_" + sym, G_Pairs[idx].dual_realized_bleed_loss);
-   GlobalVariableSet("Yoogi_DUAL_RecLvl_" + sym, (double)G_Pairs[idx].dual_recovery_level);
+   YoogiStateSet("Yoogi_CT_Debt_" + sym, G_Pairs[idx].ct_realized_bleed_loss);
+   YoogiStateSet("Yoogi_CT_RecLvl_" + sym, (double)G_Pairs[idx].ct_recovery_level);
+   YoogiStateSet("Yoogi_FT_Debt_" + sym, G_Pairs[idx].ft_realized_bleed_loss);
+   YoogiStateSet("Yoogi_FT_RecLvl_" + sym, (double)G_Pairs[idx].ft_recovery_level);
+   YoogiStateSet("Yoogi_DUAL_Debt_" + sym, G_Pairs[idx].dual_realized_bleed_loss);
+   YoogiStateSet("Yoogi_DUAL_RecLvl_" + sym, (double)G_Pairs[idx].dual_recovery_level);
    
-   GlobalVariableSet("Yoogi_CT_DCASeq_" + sym, (double)G_Pairs[idx].ct_dca_sequence);
-   GlobalVariableSet("Yoogi_FT_DCASeq_" + sym, (double)G_Pairs[idx].ft_dca_sequence);
-   GlobalVariableSet("Yoogi_DUAL_DCASeq_" + sym, (double)G_Pairs[idx].dual_dca_sequence);
+   YoogiStateSet("Yoogi_CT_DCASeq_" + sym, (double)G_Pairs[idx].ct_dca_sequence);
+   YoogiStateSet("Yoogi_FT_DCASeq_" + sym, (double)G_Pairs[idx].ft_dca_sequence);
+   YoogiStateSet("Yoogi_DUAL_DCASeq_" + sym, (double)G_Pairs[idx].dual_dca_sequence);
 }
 
 void SaveChainState_Multi(int idx)
@@ -106,17 +106,17 @@ void SaveChainState_Multi(int idx)
    if(id == 0) return;
 
    // Chain Specific State
-   GlobalVariableSet("Yoogi_ActiveChainID_" + sym, (double)id);
-   GlobalVariableSet(GetVarName_Step(sym, id),     (double)G_Pairs[idx].chain_position_count);
-   GlobalVariableSet(GetVarName_StartSeq(sym, id), (double)G_Pairs[idx].chain_start_dca_seq);
-   GlobalVariableSet(GetVarName_EndSeq(sym, id),   (double)G_Pairs[idx].chain_end_dca_seq);
-   GlobalVariableSet("Yoogi_DCAStep_" + sym + "_" + IntegerToString(id), (double)G_Pairs[idx].chain_step_pips);
-   GlobalVariableSet(GetVarName_LockedBal(sym, id), G_Pairs[idx].locked_balance);
+   YoogiStateSet("Yoogi_ActiveChainID_" + sym, (double)id);
+   YoogiStateSet(GetVarName_Step(sym, id),     (double)G_Pairs[idx].chain_position_count);
+   YoogiStateSet(GetVarName_StartSeq(sym, id), (double)G_Pairs[idx].chain_start_dca_seq);
+   YoogiStateSet(GetVarName_EndSeq(sym, id),   (double)G_Pairs[idx].chain_end_dca_seq);
+   YoogiStateSet("Yoogi_DCAStep_" + sym + "_" + IntegerToString(id), (double)G_Pairs[idx].chain_step_pips);
+   YoogiStateSet(GetVarName_LockedBal(sym, id), G_Pairs[idx].locked_balance);
    
    int strat_val = 1; // 1: CT
    if(G_Pairs[idx].active_chain_strategy == "FT") strat_val = 2;
    else if(G_Pairs[idx].active_chain_strategy == "DUAL") strat_val = 3;
-   GlobalVariableSet("Yoogi_Strat_" + sym + "_" + IntegerToString(id), (double)strat_val);
+   YoogiStateSet("Yoogi_Strat_" + sym + "_" + IntegerToString(id), (double)strat_val);
 
    if(InpEnableDynamicTP && G_TradeProfile[idx].is_valid)
    {
@@ -129,48 +129,48 @@ void LoadChainState_Multi(int idx, ulong chain_id)
    string sym = G_Pairs[idx].symbol;
    
    // Load Persistent State
-   if(GlobalVariableCheck("Yoogi_CT_Debt_" + sym)) G_Pairs[idx].ct_realized_bleed_loss = GlobalVariableGet("Yoogi_CT_Debt_" + sym);
+   if(YoogiStateCheck("Yoogi_CT_Debt_" + sym)) G_Pairs[idx].ct_realized_bleed_loss = YoogiStateGet("Yoogi_CT_Debt_" + sym);
    else G_Pairs[idx].ct_realized_bleed_loss = 0.0;
    
-   if(GlobalVariableCheck("Yoogi_CT_RecLvl_" + sym)) G_Pairs[idx].ct_recovery_level = (int)GlobalVariableGet("Yoogi_CT_RecLvl_" + sym);
+   if(YoogiStateCheck("Yoogi_CT_RecLvl_" + sym)) G_Pairs[idx].ct_recovery_level = (int)YoogiStateGet("Yoogi_CT_RecLvl_" + sym);
    else G_Pairs[idx].ct_recovery_level = 0;
    
-   if(GlobalVariableCheck("Yoogi_FT_Debt_" + sym)) G_Pairs[idx].ft_realized_bleed_loss = GlobalVariableGet("Yoogi_FT_Debt_" + sym);
+   if(YoogiStateCheck("Yoogi_FT_Debt_" + sym)) G_Pairs[idx].ft_realized_bleed_loss = YoogiStateGet("Yoogi_FT_Debt_" + sym);
    else G_Pairs[idx].ft_realized_bleed_loss = 0.0;
    
-   if(GlobalVariableCheck("Yoogi_FT_RecLvl_" + sym)) G_Pairs[idx].ft_recovery_level = (int)GlobalVariableGet("Yoogi_FT_RecLvl_" + sym);
+   if(YoogiStateCheck("Yoogi_FT_RecLvl_" + sym)) G_Pairs[idx].ft_recovery_level = (int)YoogiStateGet("Yoogi_FT_RecLvl_" + sym);
    else G_Pairs[idx].ft_recovery_level = 0;
    
-   if(GlobalVariableCheck("Yoogi_DUAL_Debt_" + sym)) G_Pairs[idx].dual_realized_bleed_loss = GlobalVariableGet("Yoogi_DUAL_Debt_" + sym);
+   if(YoogiStateCheck("Yoogi_DUAL_Debt_" + sym)) G_Pairs[idx].dual_realized_bleed_loss = YoogiStateGet("Yoogi_DUAL_Debt_" + sym);
    else G_Pairs[idx].dual_realized_bleed_loss = 0.0;
    
-   if(GlobalVariableCheck("Yoogi_DUAL_RecLvl_" + sym)) G_Pairs[idx].dual_recovery_level = (int)GlobalVariableGet("Yoogi_DUAL_RecLvl_" + sym);
+   if(YoogiStateCheck("Yoogi_DUAL_RecLvl_" + sym)) G_Pairs[idx].dual_recovery_level = (int)YoogiStateGet("Yoogi_DUAL_RecLvl_" + sym);
    else G_Pairs[idx].dual_recovery_level = 0;
    
-   if(GlobalVariableCheck("Yoogi_CT_DCASeq_" + sym)) G_Pairs[idx].ct_dca_sequence = (int)GlobalVariableGet("Yoogi_CT_DCASeq_" + sym);
+   if(YoogiStateCheck("Yoogi_CT_DCASeq_" + sym)) G_Pairs[idx].ct_dca_sequence = (int)YoogiStateGet("Yoogi_CT_DCASeq_" + sym);
    else G_Pairs[idx].ct_dca_sequence = 0;
 
-   if(GlobalVariableCheck("Yoogi_FT_DCASeq_" + sym)) G_Pairs[idx].ft_dca_sequence = (int)GlobalVariableGet("Yoogi_FT_DCASeq_" + sym);
+   if(YoogiStateCheck("Yoogi_FT_DCASeq_" + sym)) G_Pairs[idx].ft_dca_sequence = (int)YoogiStateGet("Yoogi_FT_DCASeq_" + sym);
    else G_Pairs[idx].ft_dca_sequence = 0;
 
-   if(GlobalVariableCheck("Yoogi_DUAL_DCASeq_" + sym)) G_Pairs[idx].dual_dca_sequence = (int)GlobalVariableGet("Yoogi_DUAL_DCASeq_" + sym);
+   if(YoogiStateCheck("Yoogi_DUAL_DCASeq_" + sym)) G_Pairs[idx].dual_dca_sequence = (int)YoogiStateGet("Yoogi_DUAL_DCASeq_" + sym);
    else G_Pairs[idx].dual_dca_sequence = 0;
 
    // Load SYSTEM-LEVEL Recovery State (AUTHORITATIVE)
-   bool has_debt   = GlobalVariableCheck("Yoogi_SystemDebt_" + sym);
-   bool has_reclvl = GlobalVariableCheck("Yoogi_SystemRecLvl_" + sym);
-   bool has_dcaseq = GlobalVariableCheck("Yoogi_SystemDCASeq_" + sym);
+   bool has_debt   = YoogiStateCheck("Yoogi_SystemDebt_" + sym);
+   bool has_reclvl = YoogiStateCheck("Yoogi_SystemRecLvl_" + sym);
+   bool has_dcaseq = YoogiStateCheck("Yoogi_SystemDCASeq_" + sym);
 
    if(has_debt && has_reclvl && has_dcaseq)
    {
-      G_Pairs[idx].system_debt = GlobalVariableGet("Yoogi_SystemDebt_" + sym);
-      G_Pairs[idx].system_recovery_level = (int)GlobalVariableGet("Yoogi_SystemRecLvl_" + sym);
-      G_Pairs[idx].system_dca_sequence = (int)GlobalVariableGet("Yoogi_SystemDCASeq_" + sym);
+      G_Pairs[idx].system_debt = YoogiStateGet("Yoogi_SystemDebt_" + sym);
+      G_Pairs[idx].system_recovery_level = (int)YoogiStateGet("Yoogi_SystemRecLvl_" + sym);
+      G_Pairs[idx].system_dca_sequence = (int)YoogiStateGet("Yoogi_SystemDCASeq_" + sym);
       G_Pairs[idx].system_recovery_active = (G_Pairs[idx].system_debt > 0.001);
       // Load partial recovery flag
       string sys_partial_lc = "Yoogi_SystemPartialRec_" + sym;
-      if(GlobalVariableCheck(sys_partial_lc))
-         G_Pairs[idx].system_debt_partially_recovered = ((int)GlobalVariableGet(sys_partial_lc) == 1);
+      if(YoogiStateCheck(sys_partial_lc))
+         G_Pairs[idx].system_debt_partially_recovered = ((int)YoogiStateGet(sys_partial_lc) == 1);
       else
          G_Pairs[idx].system_debt_partially_recovered = false;
    }
@@ -189,22 +189,22 @@ void LoadChainState_Multi(int idx, ulong chain_id)
                            MathMax(G_Pairs[idx].ft_recovery_level,
                                    G_Pairs[idx].dual_recovery_level));
                                    
-      if(has_debt) G_Pairs[idx].system_debt = GlobalVariableGet("Yoogi_SystemDebt_" + sym);
+      if(has_debt) G_Pairs[idx].system_debt = YoogiStateGet("Yoogi_SystemDebt_" + sym);
       else         G_Pairs[idx].system_debt = total_legacy_debt;
       
-      if(has_reclvl) G_Pairs[idx].system_recovery_level = (int)GlobalVariableGet("Yoogi_SystemRecLvl_" + sym);
+      if(has_reclvl) G_Pairs[idx].system_recovery_level = (int)YoogiStateGet("Yoogi_SystemRecLvl_" + sym);
       else           G_Pairs[idx].system_recovery_level = max_legacy_lvl;
       
-      if(has_dcaseq) G_Pairs[idx].system_dca_sequence = (int)GlobalVariableGet("Yoogi_SystemDCASeq_" + sym);
+      if(has_dcaseq) G_Pairs[idx].system_dca_sequence = (int)YoogiStateGet("Yoogi_SystemDCASeq_" + sym);
       else           G_Pairs[idx].system_dca_sequence = max_legacy_seq;
       
       G_Pairs[idx].system_recovery_active = (G_Pairs[idx].system_debt > 0.001);
       G_Pairs[idx].system_debt_partially_recovered = false; // Migration: assume first recovery
       
       // Persist immediately so migration/reconciliation only happens once
-      GlobalVariableSet("Yoogi_SystemDebt_" + sym, G_Pairs[idx].system_debt);
-      GlobalVariableSet("Yoogi_SystemRecLvl_" + sym, (double)G_Pairs[idx].system_recovery_level);
-      GlobalVariableSet("Yoogi_SystemDCASeq_" + sym, (double)G_Pairs[idx].system_dca_sequence);
+      YoogiStateSet("Yoogi_SystemDebt_" + sym, G_Pairs[idx].system_debt);
+      YoogiStateSet("Yoogi_SystemRecLvl_" + sym, (double)G_Pairs[idx].system_recovery_level);
+      YoogiStateSet("Yoogi_SystemDCASeq_" + sym, (double)G_Pairs[idx].system_dca_sequence);
       
       if(!has_debt && !has_reclvl && !has_dcaseq)
       {
@@ -218,15 +218,15 @@ void LoadChainState_Multi(int idx, ulong chain_id)
       else
       {
          PrintFormat("[STATE-RECONCILE]\nSYMBOL=%s\nSYSTEM_DEBT_EXISTING=%.2f\nLEGACY_DEBT=%.2f\nSYSTEM_DEBT_FINAL=%.2f\nSYSTEM_DCA_FINAL=%d\nACTION=RECONCILED",
-                     sym, has_debt ? GlobalVariableGet("Yoogi_SystemDebt_" + sym) : 0.0, total_legacy_debt, G_Pairs[idx].system_debt, G_Pairs[idx].system_dca_sequence);
+                     sym, has_debt ? YoogiStateGet("Yoogi_SystemDebt_" + sym) : 0.0, total_legacy_debt, G_Pairs[idx].system_debt, G_Pairs[idx].system_dca_sequence);
       }
    }
 
    // Load Chain Specific State
    if(chain_id == 0)
    {
-      if(GlobalVariableCheck("Yoogi_ActiveChainID_" + sym))
-         chain_id = (ulong)GlobalVariableGet("Yoogi_ActiveChainID_" + sym);
+      if(YoogiStateCheck("Yoogi_ActiveChainID_" + sym))
+         chain_id = (ulong)YoogiStateGet("Yoogi_ActiveChainID_" + sym);
    }
    G_Pairs[idx].active_chain_id = chain_id;
    if(chain_id == 0) return;
@@ -237,21 +237,21 @@ void LoadChainState_Multi(int idx, ulong chain_id)
    string n_bal      = GetVarName_LockedBal(sym, chain_id);
    string n_dca_step = "Yoogi_DCAStep_" + sym + "_" + IntegerToString(chain_id);
 
-   if(GlobalVariableCheck(n_step))  G_Pairs[idx].chain_position_count = (int)GlobalVariableGet(n_step);
+   if(YoogiStateCheck(n_step))  G_Pairs[idx].chain_position_count = (int)YoogiStateGet(n_step);
    else                             G_Pairs[idx].chain_position_count = 0;
 
-   if(GlobalVariableCheck(n_start)) G_Pairs[idx].chain_start_dca_seq = (int)GlobalVariableGet(n_start);
+   if(YoogiStateCheck(n_start)) G_Pairs[idx].chain_start_dca_seq = (int)YoogiStateGet(n_start);
    else                             G_Pairs[idx].chain_start_dca_seq = 0;
 
-   if(GlobalVariableCheck(n_end))   G_Pairs[idx].chain_end_dca_seq = (int)GlobalVariableGet(n_end);
+   if(YoogiStateCheck(n_end))   G_Pairs[idx].chain_end_dca_seq = (int)YoogiStateGet(n_end);
    else                             G_Pairs[idx].chain_end_dca_seq = 0;
 
-   if(GlobalVariableCheck(n_dca_step)) G_Pairs[idx].chain_step_pips = (int)GlobalVariableGet(n_dca_step);
+   if(YoogiStateCheck(n_dca_step)) G_Pairs[idx].chain_step_pips = (int)YoogiStateGet(n_dca_step);
    else                                G_Pairs[idx].chain_step_pips = InpDCA_MinStepPips;
 
    G_Pairs[idx].active_chain_strategy = DetectChainStrategy(idx, chain_id);
 
-   if(GlobalVariableCheck(n_bal))   G_Pairs[idx].locked_balance = GlobalVariableGet(n_bal);
+   if(YoogiStateCheck(n_bal))   G_Pairs[idx].locked_balance = YoogiStateGet(n_bal);
    else                             G_Pairs[idx].locked_balance = 0.0;
 
    // Failsafe: if chain_position_count is 0 but positions exist for this chain, count them
@@ -307,13 +307,13 @@ void ClearChainState_Multi(int idx)
    if(id != 0)
    {
       // Only delete chain specific state
-      GlobalVariableDel(GetVarName_Step(sym, id));
-      GlobalVariableDel(GetVarName_StartSeq(sym, id));
-      GlobalVariableDel(GetVarName_EndSeq(sym, id));
-      GlobalVariableDel("Yoogi_DCAStep_" + sym + "_" + IntegerToString(id));
-      GlobalVariableDel(GetVarName_LockedBal(sym, id));
-      GlobalVariableDel("Yoogi_Strat_" + sym + "_" + IntegerToString(id));
-      GlobalVariableDel("Yoogi_ActiveChainID_" + sym);
+      YoogiStateDel(GetVarName_Step(sym, id));
+      YoogiStateDel(GetVarName_StartSeq(sym, id));
+      YoogiStateDel(GetVarName_EndSeq(sym, id));
+      YoogiStateDel("Yoogi_DCAStep_" + sym + "_" + IntegerToString(id));
+      YoogiStateDel(GetVarName_LockedBal(sym, id));
+      YoogiStateDel("Yoogi_Strat_" + sym + "_" + IntegerToString(id));
+      YoogiStateDel("Yoogi_ActiveChainID_" + sym);
       ClearTradeProfilePersistence(idx, id);
    }
 
@@ -341,7 +341,7 @@ bool ResolveClosedChainFromHistory(int idx, ulong chain_id, string reason)
    
    // Idempotency: verify this chain has not already been resolved
    string resolved_gv = "Yoogi_Resolved_" + sym + "_" + IntegerToString(chain_id);
-   if(GlobalVariableCheck(resolved_gv)) return false;
+   if(YoogiStateCheck(resolved_gv)) return false;
 
    datetime from_date = 0; // Look at entire available history to ensure we find IN deals
    if(!HistorySelect(from_date, TimeCurrent() + 86400)) return false;
@@ -425,15 +425,15 @@ bool ResolveClosedChainFromHistory(int idx, ulong chain_id, string reason)
 
    // Check pending close reason if closed by broker / delayed
    string pending_reason_gv = "Yoogi_PendingReason_" + sym + "_" + IntegerToString(chain_id);
-   if(GlobalVariableCheck(pending_reason_gv))
+   if(YoogiStateCheck(pending_reason_gv))
    {
-      double pr_val = GlobalVariableGet(pending_reason_gv);
+      double pr_val = YoogiStateGet(pending_reason_gv);
       if(pr_val == 1.0) reason = "MAX_DCA";
       else if(pr_val == 2.0) reason = "TP";
       else if(pr_val == 3.0) reason = "RUNNER";
       else if(pr_val == 4.0) reason = "BREAK_EVEN";
       else if(pr_val == 5.0) reason = "RUNNER_TP2";
-      GlobalVariableDel(pending_reason_gv);
+      YoogiStateDel(pending_reason_gv);
    }
    else if(reason == "BROKER_CLOSE")
    {
@@ -703,10 +703,10 @@ bool ResolveClosedChainFromHistory(int idx, ulong chain_id, string reason)
    }
 
    // Mark this chain ID as resolved
-   GlobalVariableSet(resolved_gv, 1.0);
+   YoogiStateSet(resolved_gv, 1.0);
    if(max_ticket_found > 0)
    {
-      GlobalVariableSet("Yoogi_LastDeal_" + sym, (double)max_ticket_found);
+      YoogiStateSet("Yoogi_LastDeal_" + sym, (double)max_ticket_found);
    }
 
    // Reset chain state & persist
@@ -732,7 +732,7 @@ void CloseAndResolveChain(int idx, string reason)
    else if(reason == "RUNNER") pr_val = 3.0;
    else if(reason == "BREAK_EVEN") pr_val = 4.0;
    else if(reason == "RUNNER_TP2") pr_val = 5.0;
-   GlobalVariableSet(pending_reason_gv, pr_val);
+   YoogiStateSet(pending_reason_gv, pr_val);
 
    // 1. Request closing of all positions belonging to this chain
    for (int i = PositionsTotal() - 1; i >= 0; --i)
@@ -798,8 +798,22 @@ void CloseAndResolveChain(int idx, string reason)
 // ==================================================================
 // MỞ LỆNH MASTER (TẠO CHUỖI MỚI)
 // ==================================================================
+int G_MasterRequestAttempts[STRATEGY_DUAL + 1];
+int G_MasterFilledOrders[STRATEGY_DUAL + 1];
+
+void PrintMasterOrderSummary()
+{
+   for(int strategy = STRATEGY_CT; strategy <= STRATEGY_DUAL; strategy++)
+   {
+      string label = (strategy == STRATEGY_CT) ? "CT" : (strategy == STRATEGY_FT ? "FT" : "DUAL");
+      PrintFormat("[MASTER ORDER SUMMARY] STRATEGY=%s REQUEST_ATTEMPTS=%d FILLED_ORDERS=%d",
+                  label, G_MasterRequestAttempts[strategy], G_MasterFilledOrders[strategy]);
+   }
+}
+
 void OpenMasterTrade_Multi(int idx, int signal, string entry_mode = "")
 {
+   if(signal != 1 && signal != -1) return;
    string sym = G_Pairs[idx].symbol;
 
    // Kiểm tra thời gian per-pair (tránh spam lệnh cho cùng một cặp)
@@ -809,7 +823,8 @@ void OpenMasterTrade_Multi(int idx, int signal, string entry_mode = "")
       if(TimeCurrent() - lastOpenTime[idx] < 2) return;
    }
 
-   if(!IsTradable(sym)) return;
+   MqlTick tick;
+   if(!IsTradable(sym, tick)) return;
 
    ulong new_chain_id = GenerateUniqueChainID(idx);
    trade.SetExpertMagicNumber(new_chain_id);
@@ -856,8 +871,7 @@ void OpenMasterTrade_Multi(int idx, int signal, string entry_mode = "")
    // --- XAC DINH TP VA SL THEO CHE DO ---
    int sl_pips = 0;
    
-   double entry_price = (signal == 1) ? SymbolInfoDouble(sym, SYMBOL_ASK)
-                                      : SymbolInfoDouble(sym, SYMBOL_BID);
+   double entry_price = (signal == 1) ? tick.ask : tick.bid;
 
    // --- CALCULATE TP ---
    double tp_pips_d = 0.0;
@@ -875,16 +889,19 @@ void OpenMasterTrade_Multi(int idx, int signal, string entry_mode = "")
       tp_pips_d = (double)InpMasterTPPips;  // Fixed 60 pip fallback
    }
 
+   G_MasterRequestAttempts[strategy_type]++;
+   PrintFormat("[%s] [MASTER ORDER REQUEST] STRATEGY=%s DIRECTION=%s LOT=%.2f",
+               sym, entry_mode, (signal == 1 ? "BUY" : "SELL"), initial_lot);
    if(signal == 1)
    {
-      double price = SymbolInfoDouble(sym, SYMBOL_ASK);
+      double price = tick.ask;
       tp = 0;
       if(sl_pips > 0) sl = price - sl_pips * G_Pairs[idx].pip_value;
       res = trade.Buy(initial_lot, sym, price, sl, tp, comment);
    }
-   else if(signal == -1)
+   else
    {
-      double price = SymbolInfoDouble(sym, SYMBOL_BID);
+      double price = tick.bid;
       tp = 0;
       if(sl_pips > 0) sl = price + sl_pips * G_Pairs[idx].pip_value;
       res = trade.Sell(initial_lot, sym, price, sl, tp, comment);
@@ -892,13 +909,14 @@ void OpenMasterTrade_Multi(int idx, int signal, string entry_mode = "")
 
    if(res && TradeResultHasDeal())
    {
+      G_MasterFilledOrders[strategy_type]++;
       if(idx >= 0 && idx < TOTAL_PAIRS)
          lastOpenTime[idx] = TimeCurrent();
 
       // Persist strategy and active chain ID only after order successfully placed
       int strat_val = (entry_mode == "FT") ? 2 : ((entry_mode == "DUAL") ? 3 : 1);
-      GlobalVariableSet("Yoogi_Strat_" + sym + "_" + IntegerToString(new_chain_id), (double)strat_val);
-      GlobalVariableSet("Yoogi_ActiveChainID_" + sym, (double)new_chain_id);
+      YoogiStateSet("Yoogi_Strat_" + sym + "_" + IntegerToString(new_chain_id), (double)strat_val);
+      YoogiStateSet("Yoogi_ActiveChainID_" + sym, (double)new_chain_id);
 
       // Tính toán Dynamic Step
       double atr_val = CalculateATR_Generic(sym, PERIOD_M15, 14, 1);
@@ -956,7 +974,7 @@ void OpenMasterTrade_Multi(int idx, int signal, string entry_mode = "")
 // ==================================================================
 // DCA TREND (MULTI-SYMBOL)
 // ==================================================================
-void ManageTrendDCA_Multi(int idx, int current_orders, ENUM_POSITION_TYPE master_type)
+void ManageTrendDCA_Multi(int idx, int current_orders, ENUM_POSITION_TYPE master_type, const MqlTick &tick)
 {
    if(InpMaxDCAPerChain <= 0) return;
 
@@ -979,7 +997,7 @@ void ManageTrendDCA_Multi(int idx, int current_orders, ENUM_POSITION_TYPE master
    int step_pips = G_Pairs[idx].chain_step_pips;
    if(step_pips <= 0) step_pips = InpDCA_MinStepPips; // Fallback an toàn
    double step = step_pips * G_Pairs[idx].pip_value;
-   double current_price = (master_type==POSITION_TYPE_BUY) ? SymbolInfoDouble(sym, SYMBOL_BID) : SymbolInfoDouble(sym, SYMBOL_ASK);
+   double current_price = (master_type==POSITION_TYPE_BUY) ? tick.bid : tick.ask;
 
    bool enough=false;
    if(master_type==POSITION_TYPE_BUY  && (current_price <= last_price - step)) enough=true;
@@ -1041,10 +1059,11 @@ void ManageTrendDCA_Multi(int idx, int current_orders, ENUM_POSITION_TYPE master
       }
 
       // 4. Mo lenh
-      if(!IsTradable(sym)) return;
+      MqlTick order_tick;
+      if(!IsTradable(sym, order_tick)) return;
       string cmt = strat + " | DCA " + IntegerToString(next_dca_seq);
       last_dca_time[idx] = now;
-      bool res = OpenChildOrder_Multi(idx, master_type, new_lot, cmt);
+      bool res = OpenChildOrder_Multi(idx, master_type, new_lot, cmt, order_tick);
 
       if(res)
       {
@@ -1266,8 +1285,8 @@ void ManagePairs()
 
          ulong act_id = G_Pairs[i].active_chain_id;
          if(act_id == 0 && found_chain_id != 0) act_id = found_chain_id;
-         if(act_id == 0 && GlobalVariableCheck("Yoogi_ActiveChainID_" + sym))
-            act_id = (ulong)GlobalVariableGet("Yoogi_ActiveChainID_" + sym);
+         if(act_id == 0 && YoogiStateCheck("Yoogi_ActiveChainID_" + sym))
+            act_id = (ulong)YoogiStateGet("Yoogi_ActiveChainID_" + sym);
          if(act_id == 0) act_id = (ulong)(EA_MAGIC_NUMBER * 1000 + i);
          G_Pairs[i].active_chain_id = act_id;
 
@@ -1280,11 +1299,16 @@ void ManagePairs()
             LoadTradeProfile(i, act_id);
          }
 
+         // Chỉ so ngưỡng TP/SL/DCA với Bid/Ask hợp lệ của chính cặp đang quản lý.
+         MqlTick tick;
+         if(!ReadYoogiQuote(sym, tick)) continue;
+
          // --- DYNAMIC EXIT ENGINE ---
          if(InpEnableDynamicTP && G_TradeProfile[i].is_valid)
          {
             // Update Dynamic Exit state (compression, runner, basket avg)
-            UpdateDynamicExit(i);
+            double profile_price = (G_TradeProfile[i].direction == 1) ? tick.bid : tick.ask;
+            UpdateDynamicExit(i, profile_price);
 
             int basket_dir = (m_type == POSITION_TYPE_BUY) ? 1 : -1;
 
@@ -1293,8 +1317,7 @@ void ManagePairs()
                if(avg_entry <= 0.0) avg_entry = CalcBasketAverageEntry(i);
                double basket_tp = G_TradeProfile[i].tp_price;
                if(basket_tp <= 0.0) basket_tp = GetBasketTPPrice(i, avg_entry, basket_dir);
-               double current_price = (basket_dir == 1) ? SymbolInfoDouble(sym, SYMBOL_BID)
-                                                       : SymbolInfoDouble(sym, SYMBOL_ASK);
+               double current_price = (basket_dir == 1) ? tick.bid : tick.ask;
 
                // Check Runner exit
                // Check Runner Extended TP2 Harvest exit (50 - 85 pips at H1 obstacle)
@@ -1315,7 +1338,7 @@ void ManagePairs()
                   }
                }
 
-               if(G_TradeProfile[i].runner_active && IsRunnerStopped(i))
+               if(IsRunnerStopped(i, profile_price))
                {
                   PrintFormat("[%s] >>> RUNNER EXIT: Trailing stop hit. Closing...", sym);
                   CloseAndResolveChain(i, "RUNNER");
@@ -1332,9 +1355,9 @@ void ManagePairs()
                }
 
                // Check basket TP hit
-               bool tp_hit = false;
-               if(basket_dir == 1 && current_price >= basket_tp) tp_hit = true;
-               if(basket_dir == -1 && current_price <= basket_tp) tp_hit = true;
+               bool tp_hit = MathIsValidNumber(basket_tp) && basket_tp > 0.0
+                             && ((basket_dir == 1 && current_price >= basket_tp)
+                                 || (basket_dir == -1 && current_price <= basket_tp));
 
                // Profit in pips currently achieved
                double pips_profit = (basket_dir == 1) ? PriceToPips(i, current_price - avg_entry)
@@ -1386,7 +1409,7 @@ void ManagePairs()
          }
 
          ApplySmartTrimming(i);
-         ManageTrendDCA_Multi(i, count, m_type);
+         ManageTrendDCA_Multi(i, count, m_type, tick);
       }
       else
       {
@@ -1456,8 +1479,6 @@ void ManagePairs()
                else if(final_signal == -1 && !InpAllowSell) { /* skip */ }
                else
                {
-                  PrintFormat("[%s] >>> ENTRY ENGINE [%s] CONFIRMED: Opening %s trade...",
-                              sym, entry_mode, (final_signal == 1 ? "BUY" : "SELL"));
                   OpenMasterTrade_Multi(i, final_signal, entry_mode);
                }
             }
