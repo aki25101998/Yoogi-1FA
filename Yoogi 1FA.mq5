@@ -10,7 +10,7 @@
 #property description "Gắn EA vào chart EURUSD H1 để chạy đa cặp"
 #property description "Kích hoạt WebRequest: script.google.com"
 #property description "Zalo/Tele: 0346134678 | Bom.so/Yoogi"
-#property description "Commit: 7d588f8"
+#property description "Commit: f74a7b0"
 #property link "Bom.so/Yoogi"
 
 // LIÊN KẾT TỆP
