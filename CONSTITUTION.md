@@ -180,6 +180,8 @@ Cho dù tổng điểm có cao đến đâu, CT Entry **bắt buộc** phải pa
 2. **Multi-Symbol**: EA gắn trên chart EURUSD H1, trade 6 cặp: EURUSD, AUDUSD, USDCAD, EURGBP, GBPUSD, NZDUSD. Auto-detect broker suffix.
 3. **Timeframe chuẩn**: HTF = H1, LTF = M5. TF Engine thêm MTF = M15 cho pullback detection.
 
+Xem [ghi chú bảo trì EA](docs/BAO_TRI_EA.md) trước khi sửa luồng đặt lệnh, DCA hoặc Recovery.
+
 ### 7.1 Tính Lot (Risk-Based)
 
 | Tham số | Giá trị | Mô tả |

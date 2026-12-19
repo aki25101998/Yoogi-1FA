@@ -48,7 +48,6 @@ bool GetLastPositionInfo_Multi(int idx, ulong chain_id, double &price, double &l
 bool OpenChildOrder_Multi(int idx, ENUM_POSITION_TYPE ptype, double lot, const string comment)
 {
    string sym = G_Pairs[idx].symbol;
-   if(!IsTradable(sym)) return false;
 
    trade.SetExpertMagicNumber(G_Pairs[idx].active_chain_id);
 
@@ -68,7 +67,7 @@ bool OpenChildOrder_Multi(int idx, ENUM_POSITION_TYPE ptype, double lot, const s
       if(sl_pips > 0) sl = price + sl_pips * G_Pairs[idx].pip_value;
       res = trade.Sell(lot, sym, price, sl, 0, comment);
    }
-   return res;
+   return res && TradeResultHasDeal();
 }
 
 // ==================================================================
@@ -891,7 +890,7 @@ void OpenMasterTrade_Multi(int idx, int signal, string entry_mode = "")
       res = trade.Sell(initial_lot, sym, price, sl, tp, comment);
    }
 
-   if(res)
+   if(res && TradeResultHasDeal())
    {
       if(idx >= 0 && idx < TOTAL_PAIRS)
          lastOpenTime[idx] = TimeCurrent();
@@ -937,11 +936,12 @@ void OpenMasterTrade_Multi(int idx, int signal, string entry_mode = "")
 
       // --- LOG BẮT BUỘC THEO SPEC ---
       string mode_str = is_recovery ? "RECOVERY" : "NORMAL";
+      double filled_lot = trade.ResultVolume();
       PrintFormat("[DCA-OPEN]\nSYMBOL=%s\nSTRATEGY=%s\nDCA_SEQUENCE=%d\nCHAIN_POSITION=%d\nMAX_CHAIN_POSITIONS=%d\nLOT=%.2f\nRISK=%.2f%%\nMODE=%s\nDEBT=%.2f",
-                  sym, entry_mode, next_dca_seq, 1, InpMaxDCAPerChain, initial_lot, InpRiskPercent, mode_str, current_debt);
+                  sym, entry_mode, next_dca_seq, 1, InpMaxDCAPerChain, filled_lot, InpRiskPercent, mode_str, current_debt);
 
       PrintFormat("[%s] >>> OPEN CHAIN [%s]: %.2f lots (Risk: %.2f%%, Actual Bal: $%.2f, Ref Bal: $%.2f). ID: %I64u",
-                  sym, entry_mode, initial_lot, InpRiskPercent, current_bal, lot_calculation_bal, new_chain_id);
+                  sym, entry_mode, filled_lot, InpRiskPercent, current_bal, lot_calculation_bal, new_chain_id);
    }
    else
    {
@@ -1016,6 +1016,9 @@ void ManageTrendDCA_Multi(int idx, int current_orders, ENUM_POSITION_TYPE master
       if(InpSetBalance > 0.0) working_balance = InpSetBalance;
 
       double new_lot = CalculateDCALot(idx, next_dca_seq, working_balance);
+      // Lot bằng 0 là yêu cầu dừng mở thêm lệnh. Việc cắt rổ MAX_DCA đã được xét ở trên.
+      if(new_lot <= 0.0) return;
+
       double step_lot = SymbolInfoDouble(sym, SYMBOL_VOLUME_STEP);
       if(step_lot <= 0.0) step_lot = 0.01;
       if(last_lot > 0.0 && new_lot <= last_lot)
@@ -1038,12 +1041,13 @@ void ManageTrendDCA_Multi(int idx, int current_orders, ENUM_POSITION_TYPE master
       }
 
       // 4. Mo lenh
+      if(!IsTradable(sym)) return;
       string cmt = strat + " | DCA " + IntegerToString(next_dca_seq);
+      last_dca_time[idx] = now;
       bool res = OpenChildOrder_Multi(idx, master_type, new_lot, cmt);
 
       if(res)
       {
-         last_dca_time[idx] = now;
          G_Pairs[idx].chain_position_count = next_chain_pos;
          G_Pairs[idx].chain_end_dca_seq = next_dca_seq;
          // Update System DCA sequence (AUTHORITATIVE)
@@ -1062,7 +1066,7 @@ void ManageTrendDCA_Multi(int idx, int current_orders, ENUM_POSITION_TYPE master
 
          // LOG BẮT BUỘC THEO SPEC
          PrintFormat("[DCA-OPEN]\nSYMBOL=%s\nSTRATEGY=%s\nDCA_SEQUENCE=%d\nCHAIN_POSITION=%d\nMAX_CHAIN_POSITIONS=%d\nLOT=%.2f\nMODE=%s\nDEBT=%.2f",
-                     sym, strat, next_dca_seq, next_chain_pos, InpMaxDCAPerChain, new_lot, mode_str, current_debt);
+                     sym, strat, next_dca_seq, next_chain_pos, InpMaxDCAPerChain, trade.ResultVolume(), mode_str, current_debt);
       }
       else
       {
@@ -1070,11 +1074,8 @@ void ManageTrendDCA_Multi(int idx, int current_orders, ENUM_POSITION_TYPE master
          PrintFormat("\n[DCA-OPEN-FAILED]\nSYMBOL=%s\nRetCode=%u (%s)\nAttemptedLot=%.2f\nFreeMargin=%.2f\nChainPosition=%d",
                      sym, retcode, trade.ResultRetcodeDescription(), new_lot, AccountInfoDouble(ACCOUNT_MARGIN_FREE), cur_pos_count);
 
-         // Margin Exhaustion Fail-safe: Nếu lệnh bị Broker từ chối do thiếu tiền hoặc không đủ margin
-         if(retcode == 10019 /* TRADE_RETCODE_NO_MONEY */ || 
-            retcode == 10020 /* TRADE_RETCODE_LIMIT_ORDERS */ || 
-            retcode == 10021 /* TRADE_RETCODE_LIMIT_VOLUME */ || 
-            AccountInfoDouble(ACCOUNT_MARGIN_FREE) <= 0.0)
+         // Dùng mã MT5 theo tên. PRICE_CHANGED và PRICE_OFF chỉ là lỗi giá.
+         if(retcode == TRADE_RETCODE_NO_MONEY || AccountInfoDouble(ACCOUNT_MARGIN_FREE) <= 0.0)
          {
             PrintFormat("[%s] >>> MARGIN EXHAUSTION DETECTED: Broker rejected order with retcode %u. Emergency Close Chain...",
                         sym, retcode);

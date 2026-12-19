@@ -1072,13 +1072,14 @@ bool ExecuteFTPartialClose(int idx, double current_price)
    // Case B: Normal volume (>= 0.02 lot) -> Close 50%
    double bal_before = AccountInfoDouble(ACCOUNT_BALANCE);
    bool closed = trade.PositionClosePartial(ticket, half_vol);
-   if(!closed)
+   if(!closed || !TradeResultHasDeal())
    {
-      PrintFormat("[%s] [FT_PARTIAL_CLOSE] Error closing partial volume %.2f on ticket %I64u: %d",
-                  sym, half_vol, ticket, GetLastError());
+      PrintFormat("[%s] [FT_PARTIAL_CLOSE] No confirmed deal for %.2f lots on ticket %I64u: RetCode=%u (%s)",
+                  sym, half_vol, ticket, trade.ResultRetcode(), trade.ResultRetcodeDescription());
       return false;
    }
 
+   double closed_vol = trade.ResultVolume();
    Sleep(50);
    double bal_after = AccountInfoDouble(ACCOUNT_BALANCE);
    double realized_profit = bal_after - bal_before;
@@ -1086,11 +1087,11 @@ bool ExecuteFTPartialClose(int idx, double current_price)
    {
       double pip_val = SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE);
       if(pip_val <= 0.0) pip_val = 1.0;
-      realized_profit = pips_won * 10.0 * pip_val * half_vol;
+      realized_profit = pips_won * 10.0 * pip_val * closed_vol;
    }
 
    G_TradeProfile[idx].ft_partial_closed = true;
-   G_TradeProfile[idx].ft_partial_vol = half_vol;
+   G_TradeProfile[idx].ft_partial_vol = closed_vol;
    G_TradeProfile[idx].ft_partial_profit = realized_profit;
    G_TradeProfile[idx].ft_partial_time = TimeCurrent();
 
@@ -1111,12 +1112,12 @@ bool ExecuteFTPartialClose(int idx, double current_price)
          G_Pairs[idx].system_debt_partially_recovered = true;
       }
       PrintFormat("\n[RECOVERY PARTIAL CLOSED]\nSYMBOL=%s\nSTRATEGY=FT\nCHAIN_ID=%I64u\nPartialProfit=%.2f\nDebtBefore=%.2f\nDebtReduction=%.2f\nDebtAfter=%.2f\nClosedVol=%.2f\nRemainingVol=%.2f",
-                  sym, chain_id, realized_profit, debt_before, debt_reduction, debt_after, half_vol, (vol - half_vol));
+                  sym, chain_id, realized_profit, debt_before, debt_reduction, debt_after, closed_vol, (vol - closed_vol));
    }
    else
    {
       PrintFormat("\n[HYBRID SCALP-AND-RUN]\nSYMBOL=%s\nSTRATEGY=FT\nCHAIN_ID=%I64u\nSTAGE=TP1_PARTIAL_50\nClosedVol=%.2f\nRemainingVol=%.2f\nRealizedProfit=%.2f\nPipsWon=%.1f",
-                  sym, chain_id, half_vol, (vol - half_vol), realized_profit, pips_won);
+                  sym, chain_id, closed_vol, (vol - closed_vol), realized_profit, pips_won);
    }
 
    // Activate Runner Mode for the remaining 50% (initializes TP2, sets stage 1, locks SL at Entry + 3 pips)

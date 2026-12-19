@@ -1322,6 +1322,15 @@ bool IsTradable(string sym)
    double ask = SymbolInfoDouble(sym, SYMBOL_ASK);
    return (trade_allowed && bid > 0.0 && ask > 0.0);
 }
+
+// Với market order đồng bộ, chỉ cập nhật trạng thái khi server trả về deal đã khớp.
+bool TradeResultHasDeal()
+{
+   uint retcode = trade.ResultRetcode();
+   return (retcode == TRADE_RETCODE_DONE || retcode == TRADE_RETCODE_DONE_PARTIAL)
+          && trade.ResultDeal() > 0 && trade.ResultVolume() > 0.0;
+}
+
 double ProfitOf(ulong ticket)
 {
    if (!SelectPosByTicket(ticket)) return 0.0;
