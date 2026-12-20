@@ -15,7 +15,7 @@
 | Ngoài mẫu, MT5 kiểm tra khớp lệnh bằng tick thực | 6,33% | 18,95% | 112.797,16 USD |
 | 2018–2019, kiểm tra trên nguồn giá đóng cửa khác | 7,06% | 20,86% | 114.617,72 USD |
 
-Lượt MT5 có **100% real ticks**, 48 giao dịch đã đóng, Profit Factor 1.69 và ký quỹ thấp nhất 8375.63%. Nhật ký ghi 0 yêu cầu thất bại, 0 lần giảm khối lượng theo giới hạn ký quỹ và 0 lần kích hoạt dừng do drawdown. Lãi ròng 12.797,16 USD đã đối chiếu với số dư ở deal cuối, gồm swap mô hình -13.262,83 USD và commission 0,00 USD.
+Lượt MT5 chạy hoàn toàn trong Strategy Tester, có **100% real ticks**, 48 giao dịch đã đóng, Profit Factor 1.69 và ký quỹ thấp nhất 8375.63%. Nhật ký ghi 0 yêu cầu thất bại, 0 lần giảm khối lượng theo giới hạn ký quỹ và 0 lần kích hoạt dừng do drawdown. Lãi ròng 12.797,16 USD đã đối chiếu với số dư ở deal cuối, gồm swap mô hình -13.262,83 USD và commission 0,00 USD.
 
 Phân bổ phát triển thu được khoảng 61% tổng phần lãi bằng USD từ Bitcoin. Phần đóng góp của Bitcoin trong ngoài mẫu là -7.781,78 USD. Trong mô phỏng nối toàn kỳ, giai đoạn 2026 tính đến 18/12 âm 8,43%. Khi đối chiếu chi phí bằng mức swap điểm quan sát trên demo ngày 20/12/2026, CAGR ngoài mẫu là 6,41%. Mức swap này là kịch bản nhạy cảm tại một thời điểm. Kiểm tra giả định tăng danh nghĩa lên 2.5 lần trên cùng luật giao dịch cho CAGR ngoài mẫu 12,39% và drawdown 39,75%.
 
@@ -33,7 +33,7 @@ Phân bổ phát triển thu được khoảng 61% tổng phần lãi bằng USD
 
 - EA độc lập dùng SMA 200 ngày làm việc cho vàng, S&P 500 và Nasdaq. Bitcoin dùng SMA 120 ngày lịch. Tỷ trọng mục tiêu lần lượt là 40%, 39%, 21% và 20%. Vị thế chỉ mở theo chiều mua khi giá tham chiếu phiên trước nằm trên SMA.
 - EA xử lý danh mục tại 15:00 UTC, làm tròn theo bước lot, ưu tiên giảm vị thế trước khi mua thêm và giới hạn tăng giá trị danh nghĩa ở 130% equity. Ngưỡng drawdown 25% kích hoạt đóng vị thế khi thị trường có báo giá để giao dịch. Bản dựng dành cho Tester và demo được bật chủ động.
-- Tôi sàng lọc 224 cấu hình theo nhóm Forex trong ngày, xu hướng đa tài sản, phân bổ theo xu hướng, phiên Mỹ, tỷ trọng Bitcoin, kiểm soát biến động và bổ sung dầu Brent. Các cấu hình trong cùng nhóm dùng chung dữ liệu phát triển. Cấu hình Brent dẫn đầu trên dữ liệu phát triển đạt CAGR -0,16% ở 2025–2026. Mô hình phía trước đã xem kết quả của cùng giai đoạn, nên phép kiểm tra Brent là đối chiếu bổ sung.
+- Tôi sàng lọc 224 cấu hình theo nhóm Forex trong ngày, xu hướng đa tài sản, phân bổ theo xu hướng, phiên Mỹ, tỷ trọng Bitcoin, kiểm soát biến động và bổ sung dầu Brent. Các cấu hình trong cùng nhóm dùng chung dữ liệu phát triển. Cấu hình Brent dẫn đầu trên dữ liệu phát triển đạt CAGR -0,16% ở 2025–2026. Cấu hình lọc chi phí và dùng biên vào–thoát quanh SMA đạt 3,81%/năm trong 2025–2026. Hai vòng này kiểm tra lại giai đoạn đã dùng với ứng viên trước.
 - Mô hình luân chuyển chỉ số Mỹ, châu Âu và châu Á có đối chiếu giá đóng cửa 2010–2019. Cấu hình đứng đầu theo điểm chia giai đoạn và kịch bản chi phí đạt 0,24%/năm trong mô phỏng này.
 - Lượt kiểm tra cơ chế dừng sử dụng ngưỡng 1% trong tháng 1/2024. EA ghi nhận vượt ngưỡng, đóng vị thế và dừng mua mới. Drawdown thực tế lên 1,47% khi tài khoản cập nhật theo tick. Preset ngoài mẫu sử dụng ngưỡng 25%.
 - Kiểm tra 2018–2019 dùng giá đóng cửa từ S&P 500, Nasdaq-100, hợp đồng vàng và BTC-USD trên nguồn dữ liệu khác. Spread ở lượt này là giả định. Hai năm được dùng để đối chiếu lịch sử sau khi khóa cấu hình.
