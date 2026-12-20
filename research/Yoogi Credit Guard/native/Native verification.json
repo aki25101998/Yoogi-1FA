@@ -1,0 +1,118 @@
+{
+  "binary_sha256": "F569A053EB190414F0305E1A2684C468720DF714E0192AC8CDFB0C2A6A7CFBA5",
+  "daily_data_sha256": "90C762CCDB118541CB5B1F0F1871177FDB8D602CA6155975A831D43947F48F5B",
+  "runs": {
+    "SmokeV3": {
+      "ending": 105849.318474,
+      "cagr": 0.14952297990461139,
+      "max_difference": {
+        "equity": 0.0003117281012237072,
+        "settled": 0.0002032148632906683,
+        "receivable": 0.00012637646432267502
+      },
+      "sessions": 103,
+      "dd_close": 0.14812378,
+      "dd_adverse": 0.15470334,
+      "total_accounting_orders": 22,
+      "trading_deals": 27,
+      "gross_terminal_equity": 105787.1,
+      "flags": 48
+    },
+    "HoldoutV3": {
+      "ending": 266973.974458,
+      "cagr": 0.15146910891182186,
+      "max_difference": {
+        "equity": 0.0011618728167377412,
+        "settled": 0.0011618677754938744,
+        "receivable": 0.00028303089493419975
+      },
+      "sessions": 1751,
+      "dd_close": 0.24105485,
+      "dd_adverse": 0.24468298,
+      "total_accounting_orders": 160,
+      "trading_deals": 221,
+      "gross_terminal_equity": 259833.16,
+      "flags": 300
+    },
+    "StressV3": {
+      "ending": 259383.82032665,
+      "cagr": 0.1467089916760338,
+      "max_difference": {
+        "equity": 0.0011540639388840646,
+        "settled": 0.0011540610429392473,
+        "receivable": 0.0002778034904622473
+      },
+      "sessions": 1751,
+      "dd_close": 0.24823925,
+      "dd_adverse": 0.25179821,
+      "total_accounting_orders": 155,
+      "trading_deals": 211,
+      "gross_terminal_equity": 256692.65,
+      "flags": 300
+    },
+    "HistoryV3": {
+      "ending": 319461.498565,
+      "cagr": 0.10164991767797793,
+      "max_difference": {
+        "equity": 0.0015062216552905738,
+        "settled": 0.0015062200163384887,
+        "receivable": 0.000283848843537271
+      },
+      "sessions": 3021,
+      "dd_close": 0.21268089,
+      "dd_adverse": 0.21707328,
+      "total_accounting_orders": 266,
+      "trading_deals": 399,
+      "gross_terminal_equity": 303690.66,
+      "flags": 574
+    },
+    "CombinedV3": {
+      "ending": 860250.653434,
+      "cagr": 0.12017902174822148,
+      "max_difference": {
+        "equity": 0.004242213792167604,
+        "settled": 0.0042422090805303014,
+        "receivable": 0.0009146265510935336
+      },
+      "sessions": 4772,
+      "dd_close": 0.24268059,
+      "dd_adverse": 0.24625762,
+      "total_accounting_orders": 425,
+      "trading_deals": 630,
+      "gross_terminal_equity": 821115.65,
+      "flags": 874
+    }
+  },
+  "rolling": {
+    "3": {
+      "windows": 191,
+      "hit_15pct": 62,
+      "median": 0.11583576851027755,
+      "min_window": {
+        "first": "2012-09-30",
+        "last": "2015-09-30",
+        "cagr": 0.02741397445795557
+      },
+      "max_window": {
+        "first": "2022-10-31",
+        "last": "2025-10-31",
+        "cagr": 0.2769029428519141
+      }
+    },
+    "5": {
+      "windows": 167,
+      "hit_15pct": 43,
+      "median": 0.1185669973660779,
+      "min_window": {
+        "first": "2011-04-30",
+        "last": "2016-04-30",
+        "cagr": 0.049287690093334335
+      },
+      "max_window": {
+        "first": "2016-12-31",
+        "last": "2021-12-31",
+        "cagr": 0.1926465420382233
+      }
+    }
+  }
+}
